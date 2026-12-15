@@ -1,6 +1,6 @@
 "use client";
 import {useState,useEffect,useLayoutEffect,useCallback,useRef,useMemo} from "react";
-import { Activity, Flame, Trophy, CalendarDays, Clock3, ChevronLeft, ChevronRight, Check, Cloud, Plus, Pencil, LayoutDashboard, List, Zap, Target, ChartNoAxesCombined, Download, Timer as TimerIcon, Trash2, Sparkles, Settings, StickyNote } from "lucide-react";
+import { Activity, Flame, Trophy, CalendarDays, Clock3, ChevronLeft, ChevronRight, Check, Cloud, Plus, Pencil, LayoutDashboard, List, Zap, Target, ChartNoAxesCombined, Download, Timer as TimerIcon, Trash2, Sparkles, Settings, StickyNote, ChartColumn, ChartLine } from "lucide-react";
 
 import { type Cat,type Values,type Log,type Snapshot,readSnapshot,storeSnapshot,visibleLogs,visibleSessions,mergePending,zero,equal,noteKeys,keys,offlineLocked,setOfflineLocked } from "./offline";
 
@@ -23,6 +23,10 @@ const durationInput=(v:number)=>[String(Math.floor(v/60)),String(v%60)];
 function getDays(start:string,count:number){return Array.from({length:count},(_,i)=>shift(start,i))}
 function Chart({kind,logs,today,sessions=[],manualLogs}:{kind:"week"|"month",logs:Record<string,Log>,today:string,sessions?:Session[],manualLogs:Record<string,Log>}){
  const [offset,setOffset]=useState(0),[category,setCategory]=useState<"all"|Cat>("all"),[hover,setHover]=useState<string|null>(null),[day,setDay]=useState<string|null>(null);
+ const [chartView,setChartView]=useState<"bar"|"line">("bar");
+ const viewKey="momentum-chart-view-"+kind;
+ useLayoutEffect(()=>{try{if(localStorage.getItem(viewKey)==="line")setChartView("line")}catch{}},[viewKey]);
+ const changeChartView=(v:"bar"|"line")=>{setChartView(v);setHover(null);try{localStorage.setItem(viewKey,v)}catch{}};
  const isWeek=kind==="week";
  const start=isWeek?shift(weekStart(today),offset*7):monthShift(today,offset);
  const days=getDays(start,isWeek?7:fromKey(shift(monthShift(start,1),-1)).getDate());
@@ -32,6 +36,9 @@ function Chart({kind,logs,today,sessions=[],manualLogs}:{kind:"week"|"month",log
  const sum=eligible.reduce((s,d)=>s+value(d),0), avg=eligible.length?sum/eligible.length:0;
  const max=Math.max(180,...eligible.map(value));
  const scale=Math.ceil(max/120)*120;
+ const lineColor=category==="all"?"var(--accent)":selected[0].color;
+ // Use equal-width day slots and a normalized coordinate system so points align with the dates at every screen width.
+ const linePoints=eligible.map((d,i)=>((i+.5)/days.length*1000)+","+(200-200*value(d)/scale)).join(" ");
  const momentillion=sessions.filter(s=>s.date.startsWith(start.slice(0,7))&&getTier(s.category,s.durationSeconds).name==="One in a Momentillion").length;
  const notesFor=(d:string)=>cats.flatMap(c=>{
   const note=manualLogs[d]?.[noteKeys[c.key]];
@@ -42,19 +49,21 @@ function Chart({kind,logs,today,sessions=[],manualLogs}:{kind:"week"|"month",log
  const range=isWeek?short(start)+" – "+short(days[days.length-1]):fromKey(start).toLocaleDateString("en-US",{month:"long",year:"numeric"});
  return <section className="card chart-card">
  <div className="section-top"><div><h2>{isWeek?"Weekly performance":"Monthly performance"}</h2></div><ThemeSelect<"all"|Cat> label={kind+" category"} value={category} options={[{value:"all",label:"All activities"},...cats.map(c=>({value:c.key,label:c.name}))]} onChange={setCategory}/></div>
+ <div className="chart-view-switch" role="group" aria-label={kind+" chart view"}>{(["bar","line"] as const).map(v=><button key={v} type="button" aria-pressed={chartView===v} onClick={()=>changeChartView(v)}>{v==="bar"?<ChartColumn size={16}/>:<ChartLine size={16}/>} {v==="bar"?"Bar":"Line"}</button>)}</div>
  <div className="chart-summary"><div><span className="label">Total time</span><strong>{fmt(sum)}</strong></div><div><span className="label">Daily average</span><strong>{fmt(avg)}</strong></div><div className="range"><button aria-label={"Previous "+kind} onClick={()=>{setOffset(o=>o-1);setHover(null)}}><ChevronLeft size={17}/></button><span>{range}</span><button aria-label={"Next "+kind} disabled={offset>=0} onClick={()=>{setOffset(o=>o+1);setHover(null)}}><ChevronRight size={17}/></button></div></div>
  {!isWeek&&<div className="momentillion-counter"><Sparkles size={19}/><span>One in a Momentillion</span><strong>{momentillion}</strong></div>}
  <div className="chart-area"><div className="axis">{[4,3,2,1,0].map(i=><span key={i}>{Math.round(i*scale/4)/60}h</span>)}</div><div className="chart-main"><div className="plot">
  {[0,25,50,75,100].map(i=><div className="gridline" key={i} style={{bottom:i+"%"}}/>)}
  {avg>0&&<div className="avg-line" style={{bottom:100*avg/scale+"%"}}/>}
- <div className={"bars "+(isWeek?"week":"month")}>{days.map((d,i)=><button type="button" key={d} className={"bar-slot "+(d===today?"today":"")} aria-label={full(d)+": "+(d>today?"Future date":fmt(value(d)))} title={full(d)+": "+(d>today?"Future date":fmt(value(d)))} onMouseEnter={()=>setHover(d)} onMouseLeave={()=>setHover(null)} onFocus={()=>setHover(d)} onBlur={()=>setHover(null)} onClick={()=>{setHover(null);if(d<=today)setDay(d)}} disabled={d>today} aria-haspopup={d<=today?"dialog":undefined}>
- <div className="stack" style={{height:d<=today?100*value(d)/scale+"%":"0%"}}>{selected.map(c=><div key={c.key} style={{background:c.color,flex:logs[d]?.[c.key]||0}}/>)}</div>{value(d)===0&&d<=today&&<div className="zero"/>}
+ {chartView==="line"&&<svg className="chart-trend" viewBox="0 0 1000 200" preserveAspectRatio="none" aria-hidden="true">{eligible.length>1&&<polyline points={linePoints} fill="none" stroke={lineColor} strokeWidth="2.5" strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke"/>}</svg>}
+ <div className={"bars "+(isWeek?"week":"month")+(chartView==="line"?" line-slots":"")}>{days.map((d,i)=><button type="button" key={d} className={"bar-slot "+(d===today?"today":"")} aria-label={full(d)+": "+(d>today?"Future date":fmt(value(d)))} title={full(d)+": "+(d>today?"Future date":fmt(value(d)))} onMouseEnter={()=>setHover(d)} onMouseLeave={()=>setHover(null)} onFocus={()=>setHover(d)} onBlur={()=>setHover(null)} onClick={()=>{setHover(null);if(d<=today)setDay(d)}} disabled={d>today} aria-haspopup={d<=today?"dialog":undefined}>
+ {chartView==="bar"?<><div className="stack" style={{height:d<=today?100*value(d)/scale+"%":"0%"}}>{selected.map(c=><div key={c.key} style={{background:c.color,flex:logs[d]?.[c.key]||0}}/>)}</div>{value(d)===0&&d<=today&&<div className="zero"/>}</>:d<=today&&<span className="chart-trend-point" style={{bottom:100*value(d)/scale+"%",background:lineColor}}/>}
  {notesFor(d).length>0&&<span className="chart-note-marker" aria-hidden="true"/>}
  {hover===d&&<div className={"tooltip "+(i>days.length*.7?"left":"")}>{short(d)} · {d>today?"Upcoming":fmt(value(d))}</div>}
  </button>)}</div></div>
- <div className={"ticks "+(isWeek?"week":"month")}>{days.map((d,i)=><span key={d} className={d===today?"current":""} onClick={()=>{if(d<=today)setDay(d)}}>{isWeek?fromKey(d).toLocaleDateString("en-US",{weekday:"short"}):i===0||(i+1)%5===0&&days.length-i>2||i===days.length-1?i+1:""}</span>)}</div></div></div>
+ <div className={"ticks "+(isWeek?"week":"month")+(chartView==="line"?" line-slots":"")}>{days.map((d,i)=><span key={d} className={d===today?"current":""} onClick={()=>{if(d<=today)setDay(d)}}>{isWeek?fromKey(d).toLocaleDateString("en-US",{weekday:"short"}):i===0||(i+1)%5===0&&days.length-i>2||i===days.length-1?i+1:""}</span>)}</div></div></div>
  {day&&<Modal title={full(day)+", "+day.slice(0,4)} onClose={()=>setDay(null)}><div className="day-notes-summary"><strong>{fmt(total(logs[day]))}</strong><span>Total productivity</span></div><h3 className="day-notes-heading">Activity notes</h3>{dayNotes.length?<div className="day-notes-list">{dayNotes.map(n=><article className="day-note" key={n.id}><div><i style={{background:n.color}}/><strong>{n.category}</strong><small>{n.duration}</small></div><small>{n.source}</small><p>{n.note}</p></article>)}</div>:<p className="dialog-copy">No notes saved for this day.</p>}<div className="dialog-actions"><button type="button" className="primary" onClick={()=>setDay(null)}>Done</button></div></Modal>}
- <div className="legend">{selected.map(c=><span key={c.key}><i style={{background:c.color}}/>{c.name}</span>)}<span><i className="dash"/>Average</span></div>
+ <div className="legend">{chartView==="line"?<span><i className="trend-legend" style={{background:lineColor}}/>{category==="all"?"Total productivity":selected[0].name}</span>:selected.map(c=><span key={c.key}><i style={{background:c.color}}/>{c.name}</span>)}<span><i className="dash"/>Average</span></div>
  </section>
 }
 
