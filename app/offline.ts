@@ -3,13 +3,15 @@ export const activeKeys=["study","project","physical"] as const;
 // Spiritual exercise is retired from the UI; retain the historical field for syncing old records.
 export const keys=[...activeKeys,"spiritual"] as const;
 export type Cat=typeof activeKeys[number];
-export type Values=Record<typeof keys[number],number>;
+export const noteKeys={study:"studyNote",project:"projectNote",physical:"physicalNote"} as const;
+export type NoteKey=typeof noteKeys[Cat];
+export type Values=Record<typeof keys[number],number> & Partial<Record<NoteKey,string>>;
 export type Log=Values & {date:string};
 export type Pending={base:Values;value:Log};
-export type Snapshot={account:string;logs:Record<string,Log>;pending:Record<string,Pending>;sessions?:Record<string,Session>;pendingSessions?:Record<string,Session|null>};
+export type Snapshot={account:string;email?:string;logs:Record<string,Log>;pending:Record<string,Pending>;sessions?:Record<string,Session>;pendingSessions?:Record<string,Session|null>};
 const storageKey="momentum-offline-v1";
-export const zero:Values={study:0,project:0,physical:0,spiritual:0};
-export const equal=(a:Values|undefined,b:Values|undefined)=>keys.every(k=>(a?.[k]||0)===(b?.[k]||0));
+export const zero:Values={study:0,project:0,physical:0,spiritual:0,studyNote:"",projectNote:"",physicalNote:""};
+export const equal=(a:Values|undefined,b:Values|undefined)=>keys.every(k=>(a?.[k]||0)===(b?.[k]||0))&&activeKeys.every(k=>(a?.[noteKeys[k]]||"")===(b?.[noteKeys[k]]||""));
 export function readSnapshot():Snapshot|null {
  try{const raw=localStorage.getItem(storageKey);if(!raw)return null;const s=JSON.parse(raw);return typeof s.account==="string"&&s.logs&&s.pending?s:null}catch{return null}
 }
@@ -18,11 +20,18 @@ export function clearSnapshot(){try{localStorage.removeItem(storageKey)}catch{}}
 export function visibleLogs(s:Snapshot){return {...s.logs,...Object.fromEntries(Object.entries(s.pending).map(([date,p])=>[date,p.value]))}}
 export function mergePending(p:Pending,cloud:Values):Values|null {
  const merged={...cloud};
- for(const k of keys){
-  if(p.value[k]===p.base[k])continue;
-  if(cloud[k]!==p.base[k]&&cloud[k]!==p.value[k])return null;
-  merged[k]=p.value[k];
+ for(const k of activeKeys){
+  const field=noteKeys[k],baseNote=p.base[field]||"",desiredNote=p.value[field]===undefined?baseNote:p.value[field]!,cloudNote=cloud[field]||"";
+  const timeChanged=p.value[k]!==p.base[k],noteChanged=desiredNote!==baseNote;
+  if(!timeChanged&&!noteChanged)continue;
+  if(timeChanged&&cloud[k]!==p.base[k]&&cloud[k]!==p.value[k])return null;
+  if(noteChanged&&cloudNote!==baseNote&&cloudNote!==desiredNote)return null;
+  if((timeChanged&&p.value[k]===0&&cloudNote!==baseNote)||(noteChanged&&cloud[k]===0&&p.base[k]!==0&&!timeChanged))return null;
+  if(timeChanged)merged[k]=p.value[k];
+  if(noteChanged)merged[field]=desiredNote;
+  if(merged[k]===0)merged[field]="";
  }
+ if(p.value.spiritual!==p.base.spiritual){if(cloud.spiritual!==p.base.spiritual&&cloud.spiritual!==p.value.spiritual)return null;merged.spiritual=p.value.spiritual;}
  return activeKeys.reduce((s,k)=>s+merged[k],0)<=1440?merged:null;
 }
 

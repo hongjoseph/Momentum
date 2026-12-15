@@ -15,6 +15,13 @@
       "when": 1797368185019,
       "tag": "0001_faithful_meltdown",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797369841507,
+      "tag": "0002_superb_vulture",
+      "breakpoints": true
     }
   ]
 }

@@ -1,5 +1,5 @@
 import type { Cat,Log } from "./offline";
-export type Session={id:string;category:Cat;date:string;durationSeconds:number;completedAt:number};
+export type Session={id:string;category:Cat;date:string;durationSeconds:number;completedAt:number;note?:string};
 export type Timer={id:string;account:string;category:Cat;elapsedMs:number;runningSince:number|null};
 export const tiers=[
  {name:"Plankton",color:"#a1a6ae",description:"A session completed."},

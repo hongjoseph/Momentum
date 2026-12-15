@@ -9,9 +9,9 @@ export async function POST(req:Request){
  const user=await getChatGPTUser();if(!user)return respond({error:"Sign in required."},401);
  let d:Record<string,unknown>;try{d=await req.json() as typeof d}catch{return respond({error:"Invalid data."},400)}
  if(!d||d.account!==user.userId)return respond({error:"Account mismatch."},403);
- const {id,category,date,durationSeconds,completedAt}=d;
- if(!idValid(id)||typeof category!=="string"||!["study","project","physical"].includes(category)||typeof date!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||typeof durationSeconds!=="number"||!Number.isSafeInteger(durationSeconds)||durationSeconds<1||typeof completedAt!=="number"||!Number.isSafeInteger(completedAt)||completedAt<0)return respond({error:"Invalid session."},400);
- await getDb().insert(timedSessions).values({userId:user.userId,id,category,date,durationSeconds,completedAt}).onConflictDoNothing();
+ const {id,category,date,durationSeconds,completedAt,note}=d;
+ if(!idValid(id)||typeof category!=="string"||!["study","project","physical"].includes(category)||typeof date!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(date)||!Number.isFinite(Date.parse(date))||new Date(date).toISOString().slice(0,10)!==date||typeof durationSeconds!=="number"||!Number.isSafeInteger(durationSeconds)||durationSeconds<1||typeof completedAt!=="number"||!Number.isSafeInteger(completedAt)||completedAt<0||(note!==undefined&&(typeof note!=="string"||note.length>2000)))return respond({error:"Invalid session."},400);
+ await getDb().insert(timedSessions).values({userId:user.userId,id,category,date,durationSeconds,completedAt,note:typeof note==="string"?note.trim():""}).onConflictDoNothing();
  return respond({ok:true});
 }
 export async function DELETE(req:Request){

@@ -2,7 +2,7 @@
 import {useEffect,useRef,useState,useId,useCallback} from "react";
 import {createPortal} from "react-dom";
 import {CalendarDays,ChevronDown,ChevronLeft,ChevronRight,Check,X} from "lucide-react";
-function Modal({title,children,onClose,small=false}:{title:string;children:React.ReactNode;onClose:()=>void;small?:boolean}){
+export function Modal({title,children,onClose,small=false}:{title:string;children:React.ReactNode;onClose:()=>void;small?:boolean}){
  const ref=useRef<HTMLDialogElement>(null),id=useId();
  useEffect(()=>{const d=ref.current;if(d&&!d.open)d.showModal();return()=>{if(d?.open)d.close()}},[]);
  return createPortal(<dialog ref={ref} className={"theme-dialog"+(small?" compact-dialog":"")} aria-labelledby={id} onCancel={e=>{e.preventDefault();onClose()}} onClick={e=>{if(e.target===e.currentTarget){const r=e.currentTarget.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)onClose()}}}><div className="dialog-heading"><h2 id={id}>{title}</h2><button type="button" className="dialog-close" aria-label="Close" onClick={onClose}><X size={20}/></button></div>{children}</dialog>,document.body)

@@ -6,6 +6,9 @@ export const dailyLogs = sqliteTable("daily_logs", {
   project: integer("project").notNull().default(0),
   physical: integer("physical").notNull().default(0),
   spiritual: integer("spiritual").notNull().default(0),
+  studyNote: text("study_note").notNull().default(""),
+  projectNote: text("project_note").notNull().default(""),
+  physicalNote: text("physical_note").notNull().default(""),
 }, t => [primaryKey({columns:[t.userId,t.date]})]);
 
 export const timedSessions = sqliteTable("timed_sessions", {
@@ -15,5 +18,6 @@ export const timedSessions = sqliteTable("timed_sessions", {
   date:text("date").notNull(),
   durationSeconds:integer("duration_seconds").notNull(),
   completedAt:integer("completed_at").notNull(),
+  note:text("note").notNull().default(""),
   deleted:integer("deleted",{mode:"boolean"}).notNull().default(false),
 },t=>[primaryKey({columns:[t.userId,t.id]})]);
