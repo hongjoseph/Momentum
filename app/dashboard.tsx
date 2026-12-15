@@ -2,7 +2,7 @@
 import {useState,useEffect,useLayoutEffect,useCallback,useRef,useMemo} from "react";
 import { Activity, Flame, Trophy, CalendarDays, Clock3, ChevronLeft, ChevronRight, Check, Cloud, Plus, Pencil, LayoutDashboard, List, Zap, Target, ChartNoAxesCombined, Download, Timer as TimerIcon, Trash2, Sparkles, Settings, StickyNote } from "lucide-react";
 
-import { type Cat,type Values,type Log,type Snapshot,readSnapshot,storeSnapshot,visibleLogs,visibleSessions,mergePending,zero,equal,noteKeys,keys } from "./offline";
+import { type Cat,type Values,type Log,type Snapshot,readSnapshot,storeSnapshot,visibleLogs,visibleSessions,mergePending,zero,equal,noteKeys,keys,offlineLocked,setOfflineLocked } from "./offline";
 
 import {ThemeSettings,useAppearance} from "./theme";
 import {ThemeSelect,ThemeCalendar,useThemedConfirm,Modal} from "./themed-controls";
@@ -79,11 +79,12 @@ export default function Dashboard(){
    let res:Response;
    try{res=await fetch("/api/logs",{cache:"no-store",credentials:"same-origin"})}catch{throw new Error("network")}
    if(res.status===401||res.status===403||res.redirected||!(res.headers.get("content-type")||"").includes("application/json")){
-    snapshot.current=null;setManualLogs({});setSessions([]);setAccount(null);setEmail(null);setPendingCount(0);setConflicts([]);setSynced(false);setOffline(false);setNotice("Sign in to ChatGPT to access your saved progress.");return;
+    setOfflineLocked(true);snapshot.current=null;setManualLogs({});setSessions([]);setAccount(null);setEmail(null);setPendingCount(0);setConflicts([]);setSynced(false);setOffline(false);setNotice("Sign in to ChatGPT to access your saved progress.");return;
    }
    if(!res.ok)throw new Error("network");
    const {logs:rows,sessions:remoteSessions,account,email}=await res.json() as {logs:Log[];sessions:Session[];account:string;email?:string};
    if(typeof account!=="string"||!Array.isArray(rows))throw new Error("network");
+   setOfflineLocked(false);
    const remote=Object.fromEntries(rows.map(l=>[l.date,l]));
    const prior=snapshot.current||readSnapshot();
    const next:Snapshot={account,email,logs:remote,pending:prior?.account===account?{...prior.pending}:{},sessions:Object.fromEntries((remoteSessions||[]).map(s=>[s.id,s])),pendingSessions:prior?.account===account?{...prior.pendingSessions}:{}};
@@ -110,13 +111,13 @@ export default function Dashboard(){
    if(conflictDates.length)setNotice("Some dates changed on another device. Choose which version to keep below.");
    else if(changed)setNotice("Saved to your account.");
   }catch{
-   const local=snapshot.current||readSnapshot();
+   const local=offlineLocked()?null:snapshot.current||readSnapshot();
    if(local){publish(local);}
    setOffline(true);setSynced(false);setNotice(local?"Offline — edits on this device will sync when you're back online.":"Connect to the internet and sign in once to enable offline access.");
   }finally{busy.current=false;setSyncing(false);setLoading(false)}
  },[publish]);
  useEffect(()=>{
-  const local=readSnapshot();if(local&&!navigator.onLine){publish(local);setOffline(true)}
+  const local=offlineLocked()?null:readSnapshot();if(local&&!navigator.onLine){publish(local);setOffline(true)}
   setStandalone(window.matchMedia("(display-mode: standalone)").matches||Boolean((navigator as Navigator & {standalone?:boolean}).standalone));
   const install=(e:Event)=>{e.preventDefault();setInstallEvent(e as typeof installEvent)};
   const installed=()=>{setStandalone(true);setInstallEvent(null)};
@@ -192,6 +193,7 @@ export default function Dashboard(){
  return <div className="shell">
  <aside className="sidebar"><div className="brand"><div className="brand-icon"><Activity size={23}/></div><span>momentum<span className="brand-dot">.</span></span></div><nav><button className={view==="overview"?"active":""} onClick={()=>setView("overview")}><LayoutDashboard size={19}/> Overview</button><button className={view==="workspace"?"active":""} onClick={()=>setView("workspace")}><TimerIcon size={19}/> Workspace</button><button className={view==="history"?"active":""} onClick={()=>setView("history")}><List size={19}/> Activity log</button><button className={view==="settings"?"active":""} onClick={()=>setView("settings")}><Settings size={19}/> Settings</button></nav><div className="side-bottom"><div className="side-goal"><Flame size={21}/><strong>Daily goal</strong><span>3 hours of productivity</span><div className="mini-track"><div style={{width:Math.min(todayTotal/180*100,100)+"%"}}/></div><small>{fmt(todayTotal)} / 3h</small></div><div className="account"><Cloud size={19}/><div><strong>{syncLabel}</strong><small>ChatGPT account</small></div></div></div></aside>
  <main><header><div><div className="date-label"><CalendarDays size={15}/>{full(today)}, {today.slice(0,4)}</div><h1>{view==="overview"?"Your productivity":view==="workspace"?"Workspace":view==="settings"?"Settings":"Activity log"}</h1></div><div className="header-actions">{installEvent&&!standalone&&<button className="install-button" onClick={installApp}><Download size={18}/> Install app</button>}{view!=="settings"&&<button className="primary header-button" onClick={()=>{setView("history");setTimeout(()=>document.getElementById("log-form")?.scrollIntoView({behavior:"smooth",block:"start"}),50)}}><Plus size={19}/> Log time</button>}</div></header>
+ {!account&&!loading&&<section className="card sign-in-card"><div><h2>Sign in to track your progress</h2><p>Use your ChatGPT account to keep your logs, notes and streaks private and synced across your devices. Momentum receives your account ID and email to identify your records.</p></div><a className="primary sign-in-link" href="/signin-with-chatgpt?return_to=%2F" target="_top">Sign in with ChatGPT</a></section>}
  {offline||pendingCount||conflicts.length?<div className="sync-banner" role="status"><Cloud size={18}/><span>{conflicts.length?"Review same-day edits from two devices.":pendingCount?pendingCount+" daily log"+(pendingCount===1?"":"s")+" waiting to sync.": "You are offline. Previously saved data is available on this device."}</span>{!offline&&<button onClick={load} disabled={syncing}>Sync now</button>}</div>:null}
  {conflicts.map(d=><div key={d} className="sync-banner conflict"><span><strong>{full(d)}</strong> was edited on another device. Device: {fmt(total(snapshot.current?.pending[d]?.value))}; cloud: {fmt(total(snapshot.current?.logs[d]))}.</span><button disabled={syncing} onClick={()=>resolveConflict(d,true)}>Keep device</button><button disabled={syncing} onClick={()=>resolveConflict(d,false)}>Keep cloud</button></div>)}
  {view==="overview"&&<>

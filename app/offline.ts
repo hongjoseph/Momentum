@@ -36,3 +36,9 @@ export function mergePending(p:Pending,cloud:Values):Values|null {
 }
 
 export function visibleSessions(s:Snapshot):Session[]{const all={...s.sessions};for(const [id,session] of Object.entries(s.pendingSessions||{})){if(session)all[id]=session;else delete all[id]}return Object.values(all)}
+
+// Keep offline records private after the server has explicitly rejected authentication.
+// Retain pending edits, but do not display them again until an account is verified.
+const lockKey="momentum-offline-auth-required";
+export function offlineLocked(){try{return localStorage.getItem(lockKey)==="1"}catch{return true}}
+export function setOfflineLocked(locked:boolean){try{if(locked)localStorage.setItem(lockKey,"1");else localStorage.removeItem(lockKey)}catch{}}
