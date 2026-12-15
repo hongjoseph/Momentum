@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
+import "./themes.css";
 export const metadata: Metadata = {
  title:"Momentum — Your productivity",
  description:"Track time, build consistency and see your progress.",
