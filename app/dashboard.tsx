@@ -1,5 +1,5 @@
 "use client";
-import {useState,useEffect,useCallback,useRef,useMemo} from "react";
+import {useState,useEffect,useLayoutEffect,useCallback,useRef,useMemo} from "react";
 import { Activity, Flame, Trophy, CalendarDays, Clock3, ChevronLeft, ChevronRight, Check, Cloud, Plus, Pencil, LayoutDashboard, List, Zap, Target, ChartNoAxesCombined, Download, Timer as TimerIcon, Trash2, Sparkles, Settings, StickyNote } from "lucide-react";
 
 import { type Cat,type Values,type Log,type Snapshot,readSnapshot,storeSnapshot,visibleLogs,visibleSessions,mergePending,zero,equal,noteKeys,keys } from "./offline";
@@ -64,9 +64,9 @@ export default function Dashboard(){
  const [today,setToday]=useState(()=>dateKey(new Date()));
  const [date,setDate]=useState(today),[manualLogs,setManualLogs]=useState<Record<string,Log>>({}),[inputs,setInputs]=useState<Record<Cat,string[]>>(()=>Object.fromEntries(cats.map(c=>[c.key,["0","0"]])) as Record<Cat,string[]>);
  const [notes,setNotes]=useState<Record<Cat,string>>({study:"",project:"",physical:""});
- const [loading,setLoading]=useState(true),[synced,setSynced]=useState(false),[saving,setSaving]=useState(false),[dirty,setDirty]=useState(false),[notice,setNotice]=useState(""),[view,setViewState]=useState("overview");
+ const [loading,setLoading]=useState(true),[synced,setSynced]=useState(false),[saving,setSaving]=useState(false),[dirty,setDirty]=useState(false),[notice,setNotice]=useState(""),[view,setViewState]=useState<string|null>(null);
  const setView=(v:string)=>{setViewState(v);try{localStorage.setItem("momentum-view",v)}catch{}};
- useEffect(()=>{try{const v=localStorage.getItem("momentum-view");if(v&&["overview","history","workspace","settings"].includes(v))setViewState(v)}catch{}},[]);
+ useLayoutEffect(()=>{let restored="overview";try{const v=localStorage.getItem("momentum-view");if(v&&["overview","history","workspace","settings"].includes(v))restored=v}catch{}setViewState(restored)},[]);
  const snapshot=useRef<Snapshot|null>(null),busy=useRef(false);
  const [sessions,setSessions]=useState<Session[]>([]),[account,setAccount]=useState<string|null>(null),[email,setEmail]=useState<string|null>(null);
  const logs=useMemo(()=>combineLogs(manualLogs,sessions),[manualLogs,sessions]);
@@ -187,6 +187,8 @@ export default function Dashboard(){
  let longest=0,run=0,prev="";for(const d of allDays){run=total(logs[d])>=180?(prev&&shift(prev,1)===d?run+1:1):0;longest=Math.max(longest,run);prev=d}
  const weekTotal=weekDays.reduce((s,d)=>s+total(logs[d]),0);
  const recent=allDays.filter(d=>total(logs[d])>0).reverse();
+ // Do not render the default page until the device-local route has been restored.
+ if(view===null)return <div className="startup-screen" aria-busy="true" role="status"><div className="brand-icon"><Activity size={23}/></div><span>Loading Momentum…</span></div>;
  return <div className="shell">
  <aside className="sidebar"><div className="brand"><div className="brand-icon"><Activity size={23}/></div><span>momentum<span className="brand-dot">.</span></span></div><nav><button className={view==="overview"?"active":""} onClick={()=>setView("overview")}><LayoutDashboard size={19}/> Overview</button><button className={view==="workspace"?"active":""} onClick={()=>setView("workspace")}><TimerIcon size={19}/> Workspace</button><button className={view==="history"?"active":""} onClick={()=>setView("history")}><List size={19}/> Activity log</button><button className={view==="settings"?"active":""} onClick={()=>setView("settings")}><Settings size={19}/> Settings</button></nav><div className="side-bottom"><div className="side-goal"><Flame size={21}/><strong>Daily goal</strong><span>3 hours of productivity</span><div className="mini-track"><div style={{width:Math.min(todayTotal/180*100,100)+"%"}}/></div><small>{fmt(todayTotal)} / 3h</small></div><div className="account"><Cloud size={19}/><div><strong>{syncLabel}</strong><small>ChatGPT account</small></div></div></div></aside>
  <main><header><div><div className="date-label"><CalendarDays size={15}/>{full(today)}, {today.slice(0,4)}</div><h1>{view==="overview"?"Your productivity":view==="workspace"?"Workspace":view==="settings"?"Settings":"Activity log"}</h1></div><div className="header-actions">{installEvent&&!standalone&&<button className="install-button" onClick={installApp}><Download size={18}/> Install app</button>}{view!=="settings"&&<button className="primary header-button" onClick={()=>{setView("history");setTimeout(()=>document.getElementById("log-form")?.scrollIntoView({behavior:"smooth",block:"start"}),50)}}><Plus size={19}/> Log time</button>}</div></header>
