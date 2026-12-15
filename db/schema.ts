@@ -1,0 +1,19 @@
+import { integer, sqliteTable, text, primaryKey } from "drizzle-orm/sqlite-core";
+export const dailyLogs = sqliteTable("daily_logs", {
+  userId: text("user_id").notNull(),
+  date: text("date").notNull(),
+  study: integer("study").notNull().default(0),
+  project: integer("project").notNull().default(0),
+  physical: integer("physical").notNull().default(0),
+  spiritual: integer("spiritual").notNull().default(0),
+}, t => [primaryKey({columns:[t.userId,t.date]})]);
+
+export const timedSessions = sqliteTable("timed_sessions", {
+  userId:text("user_id").notNull(),
+  id:text("id").notNull(),
+  category:text("category").notNull(),
+  date:text("date").notNull(),
+  durationSeconds:integer("duration_seconds").notNull(),
+  completedAt:integer("completed_at").notNull(),
+  deleted:integer("deleted",{mode:"boolean"}).notNull().default(false),
+},t=>[primaryKey({columns:[t.userId,t.id]})]);

@@ -1,0 +1,32 @@
+{
+  "id": "/",
+  "name": "Momentum \u2014 Productivity Tracker",
+  "short_name": "Momentum",
+  "description": "Track productive time and build your daily streak.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#f2f5f2",
+  "theme_color": "#152d2e",
+  "icons": [
+    {
+      "src": "/icons/momentum-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/momentum-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/momentum-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
