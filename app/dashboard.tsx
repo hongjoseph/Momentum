@@ -2,12 +2,12 @@
 import {useState,useEffect,useLayoutEffect,useCallback,useRef,useMemo} from "react";
 import { Activity, Flame, Trophy, CalendarDays, Clock3, ChevronLeft, ChevronRight, Check, Cloud, Plus, Pencil, LayoutDashboard, List, Zap, Target, ChartNoAxesCombined, Download, Timer as TimerIcon, Trash2, Sparkles, Settings, StickyNote, ChartColumn, ChartLine } from "lucide-react";
 
-import { type Cat,type Values,type Log,type Snapshot,readSnapshot,storeSnapshot,visibleLogs,visibleSessions,mergePending,zero,equal,noteKeys,keys,offlineLocked,setOfflineLocked,manualEntryValues } from "./offline";
+import { type Cat,type Values,type Log,type Snapshot,readSnapshot,storeSnapshot,visibleLogs,visibleSessions,mergePending,zero,equal,noteKeys,keys,offlineLocked,setOfflineLocked } from "./offline";
 
 import {ThemeSettings,useAppearance} from "./theme";
 import {ThemeSelect,ThemeCalendar,useThemedConfirm,Modal} from "./themed-controls";
 import {Workspace,activities as cats} from "./workspace";
-import {type Session,combineLogs,getTier,clock} from "./timing";
+import {type Session,combineLogs,getTier,clock,isManual,manualDayMinutes} from "./timing";
 
 const dateKey=(d:Date)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
 const fromKey=(s:string)=>new Date(s+"T12:00:00");
@@ -19,7 +19,6 @@ const full=(s:string)=>fromKey(s).toLocaleDateString("en-US",{weekday:"long",mon
 const weekStart=(s:string)=>shift(s,-((fromKey(s).getDay()+6)%7));
 const monthStart=(s:string)=>s.slice(0,7)+"-01";
 const monthShift=(s:string,n:number)=>{let d=fromKey(monthStart(s));d.setMonth(d.getMonth()+n);return dateKey(d)};
-const durationInput=(v:number)=>[String(Math.floor(v/60)),String(v%60)];
 function getDays(start:string,count:number){return Array.from({length:count},(_,i)=>shift(start,i))}
 function Chart({kind,logs,today,sessions=[],manualLogs}:{kind:"week"|"month",logs:Record<string,Log>,today:string,sessions?:Session[],manualLogs:Record<string,Log>}){
  const [offset,setOffset]=useState(0),[category,setCategory]=useState<"all"|Cat>("all"),[hover,setHover]=useState<string|null>(null),[day,setDay]=useState<string|null>(null);
@@ -39,11 +38,11 @@ function Chart({kind,logs,today,sessions=[],manualLogs}:{kind:"week"|"month",log
  const lineColor=category==="all"?"var(--accent)":selected[0].color;
  // Use equal-width day slots and a normalized coordinate system so points align with the dates at every screen width.
  const linePoints=eligible.map((d,i)=>((i+.5)/days.length*1000)+","+(200-200*value(d)/scale)).join(" ");
- const momentillion=sessions.filter(s=>s.date.startsWith(start.slice(0,7))&&getTier(s.category,s.durationSeconds).name==="One in a Momentillion").length;
+ const momentillion=sessions.filter(s=>!isManual(s)&&s.date.startsWith(start.slice(0,7))&&getTier(s.category,s.durationSeconds).name==="One in a Momentillion").length;
  const notesFor=(d:string)=>cats.flatMap(c=>{
   const note=manualLogs[d]?.[noteKeys[c.key]];
   const manual=note&&manualLogs[d]?.[c.key]>0?[{id:"manual-"+c.key,category:c.name,source:"Manual entry",duration:fmt(manualLogs[d][c.key]),note,color:c.color}]:[];
-  return [...manual,...sessions.filter(s=>s.date===d&&s.category===c.key&&s.note?.trim()).map(s=>({id:s.id,category:c.name,source:"Timed session",duration:clock(s.durationSeconds*1000),note:s.note!,color:c.color}))];
+  return [...manual,...sessions.filter(s=>s.date===d&&s.category===c.key&&s.note?.trim()).map(s=>({id:s.id,category:c.name,source:isManual(s)?"Manual entry":"Timed session",duration:isManual(s)?fmt(s.durationSeconds/60):clock(s.durationSeconds*1000),note:s.note!,color:c.color}))];
  });
  const dayNotes=day?notesFor(day):[];
  const range=isWeek?short(start)+" – "+short(days[days.length-1]):fromKey(start).toLocaleDateString("en-US",{month:"long",year:"numeric"});
@@ -67,13 +66,22 @@ function Chart({kind,logs,today,sessions=[],manualLogs}:{kind:"week"|"month",log
  </section>
 }
 
+type EditableEntry=Session & {legacy?:boolean};
+function EditActivity({entry,onClose,onSave}:{entry:EditableEntry;onClose:()=>void;onSave:(entry:EditableEntry)=>string|null}){
+ const manual=entry.legacy||isManual(entry),c=cats.find(c=>c.key===entry.category)!;
+ const [hours,setHours]=useState(String(Math.floor(entry.durationSeconds/3600))),[minutes,setMinutes]=useState(String(Math.floor(entry.durationSeconds/60)%60)),[seconds,setSeconds]=useState(String(entry.durationSeconds%60)),[note,setNote]=useState(entry.note||""),[error,setError]=useState("");
+ const submit=(e:React.FormEvent)=>{e.preventDefault();const parts=[Number(hours),Number(minutes),manual?0:Number(seconds)];const duration=parts[0]*3600+parts[1]*60+parts[2];if(parts.some(n=>!Number.isSafeInteger(n)||n<0)||parts[1]>=60||parts[2]>=60||duration<1||(manual&&duration>86400)){setError("Enter a valid positive duration.");return}const result=onSave({...entry,durationSeconds:duration,note:note.trim()});if(result)setError(result);else onClose()};
+ return <Modal title="Edit activity" onClose={onClose}><form onSubmit={submit}><div className="day-notes-summary"><strong>{c.name}</strong><span>{full(entry.date)} · {manual?"Manual":"Timed"}</span></div><div className="edit-time-fields"><label>Hours<input type="number" min="0" max={manual?24:undefined} step="1" required value={hours} onChange={e=>setHours(e.target.value)}/></label><label>Minutes<input type="number" min="0" max="59" step="1" required value={minutes} onChange={e=>setMinutes(e.target.value)}/></label>{!manual&&<label>Seconds<input type="number" min="0" max="59" step="1" required value={seconds} onChange={e=>setSeconds(e.target.value)}/></label>}</div><label className="note-label">Notes (optional)<textarea className="note-input" value={note} maxLength={2000} rows={4} onChange={e=>setNote(e.target.value)}/></label>{error&&<p role="alert" className="notice">{error}</p>}<div className="dialog-actions"><button type="button" className="secondary" onClick={onClose}>Cancel</button><button type="submit" className="primary">Save changes</button></div></form></Modal>
+}
 export default function Dashboard(){
  const [appearance,setAppearance]=useAppearance();
  const confirm=useThemedConfirm();
  const [today,setToday]=useState(()=>dateKey(new Date()));
  const [date,setDate]=useState(today),[manualLogs,setManualLogs]=useState<Record<string,Log>>({}),[inputs,setInputs]=useState<Record<Cat,string[]>>(()=>Object.fromEntries(cats.map(c=>[c.key,["0","0"]])) as Record<Cat,string[]>);
  const [notes,setNotes]=useState<Record<Cat,string>>({study:"",project:"",physical:""});
- const [editing,setEditing]=useState(false);
+ const [editing,setEditing]=useState<EditableEntry|null>(null);
+ const [historyOffset,setHistoryOffset]=useState(0);
+ useEffect(()=>setHistoryOffset(0),[weekStart(today)]);
  const [loading,setLoading]=useState(true),[synced,setSynced]=useState(false),[saving,setSaving]=useState(false),[dirty,setDirty]=useState(false),[notice,setNotice]=useState(""),[view,setViewState]=useState<string|null>(null);
  const setView=(v:string)=>{setViewState(v);try{localStorage.setItem("momentum-view",v)}catch{}};
  useLayoutEffect(()=>{let restored="overview";try{const v=localStorage.getItem("momentum-view");if(v&&["overview","history","workspace","settings"].includes(v))restored=v}catch{}setViewState(restored)},[]);
@@ -82,14 +90,14 @@ export default function Dashboard(){
  const logs=useMemo(()=>combineLogs(manualLogs,sessions),[manualLogs,sessions]);
  const [pendingCount,setPendingCount]=useState(0),[conflicts,setConflicts]=useState<string[]>([]),[offline,setOffline]=useState(false),[syncing,setSyncing]=useState(false);
  const [installEvent,setInstallEvent]=useState<(Event & {prompt:()=>Promise<void>;userChoice:Promise<{outcome:string}>})|null>(null),[standalone,setStandalone]=useState(false);
- const publish=useCallback((s:Snapshot)=>{snapshot.current=s;const persisted=storeSnapshot(s);setManualLogs(visibleLogs(s));setSessions(visibleSessions(s));setAccount(s.account);setEmail(s.email||null);setPendingCount(Object.keys(s.pending).length+Object.keys(s.pendingSessions||{}).length);return persisted},[]);
+ const publish=useCallback((s:Snapshot)=>{if(snapshot.current&&snapshot.current.account!==s.account)setEditing(null);snapshot.current=s;const persisted=storeSnapshot(s);setManualLogs(visibleLogs(s));setSessions(visibleSessions(s));setAccount(s.account);setEmail(s.email||null);setPendingCount(Object.keys(s.pending).length+Object.keys(s.pendingSessions||{}).length);return persisted},[]);
  const load=useCallback(async()=>{
   if(busy.current)return;busy.current=true;setSyncing(true);
   try{
    let res:Response;
    try{res=await fetch("/api/logs",{cache:"no-store",credentials:"same-origin"})}catch{throw new Error("network")}
    if(res.status===401||res.status===403||res.redirected||!(res.headers.get("content-type")||"").includes("application/json")){
-    setOfflineLocked(true);snapshot.current=null;setManualLogs({});setSessions([]);setAccount(null);setEmail(null);setPendingCount(0);setConflicts([]);setSynced(false);setOffline(false);setNotice("Sign in to ChatGPT to access your saved progress.");return;
+    setOfflineLocked(true);snapshot.current=null;setManualLogs({});setSessions([]);setEditing(null);setAccount(null);setEmail(null);setPendingCount(0);setConflicts([]);setSynced(false);setOffline(false);setNotice("Sign in to ChatGPT to access your saved progress.");return;
    }
    if(!res.ok)throw new Error("network");
    const {logs:rows,sessions:remoteSessions,account,email}=await res.json() as {logs:Log[];sessions:Session[];account:string;email?:string};
@@ -112,7 +120,7 @@ export default function Dashboard(){
     delete next.pending[d];changed=true;publish(next);
    }
    for(const [id,session] of Object.entries(next.pendingSessions||{})){
-    const result=await fetch("/api/sessions",{method:session?"POST":"DELETE",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify(session?{...session,account}:{id,account})});
+    const result=await fetch("/api/sessions",{method:session?(session.edited?"PUT":"POST"):"DELETE",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify(session?{...session,account}:{id,account})});
     if(!result.ok||result.redirected)throw new Error("network");
     if(session)next.sessions![id]=session;else delete next.sessions![id];
     delete next.pendingSessions![id];changed=true;publish(next);
@@ -143,7 +151,7 @@ export default function Dashboard(){
   const disconnected=()=>{setOffline(true);setSynced(false)};
   const visible=()=>{if(document.visibilityState==="visible")refresh()};
   window.addEventListener("focus",refresh);window.addEventListener("online",refresh);window.addEventListener("offline",disconnected);document.addEventListener("visibilitychange",visible);
-  const interval=window.setInterval(()=>{if(document.visibilityState==="visible"&&navigator.onLine)refresh()},30000);
+  const interval=window.setInterval(()=>{if(document.visibilityState==="visible"){setToday(dateKey(new Date()));if(navigator.onLine)load()}},30000);
   return()=>{window.removeEventListener("beforeinstallprompt",install);window.removeEventListener("appinstalled",installed);window.removeEventListener("focus",refresh);window.removeEventListener("online",refresh);window.removeEventListener("offline",disconnected);document.removeEventListener("visibilitychange",visible);window.clearInterval(interval)};
  },[load,publish]);
  async function installApp(){if(!installEvent)return;await installEvent.prompt();const r=await installEvent.userChoice;if(r.outcome==="accepted")setStandalone(true);setInstallEvent(null)}
@@ -152,30 +160,26 @@ export default function Dashboard(){
   const pending={...current.pending};if(keepLocal)pending[d]={...pending[d],base:current.logs[d]||zero};else delete pending[d];
   publish({...current,pending});setConflicts(c=>c.filter(v=>v!==d));await load();
  }
+ const lastToday=useRef(today);
+ useEffect(()=>{if(lastToday.current!==today){if(!dirty&&date===lastToday.current)setDate(today);lastToday.current=today}},[today,date,dirty]);
  const syncLabel=loading?"Connecting…":conflicts.length?"Review conflicts":pendingCount?pendingCount+" pending":offline?"Offline mode":synced?"Account synced":"Sync unavailable";
- const resetManualForm=()=>{setInputs({study:["0","0"],project:["0","0"],physical:["0","0"]});setNotes({study:"",project:"",physical:""});setDirty(false);setEditing(false)};
+ const resetManualForm=()=>{setInputs({study:["0","0"],project:["0","0"],physical:["0","0"]});setNotes({study:"",project:"",physical:""});setDirty(false)};
  const choose=async(d:string)=>{if(saving)return false;if(d===date)return true;if(dirty&&!await confirm.ask("Discard unsaved changes?"))return false;resetManualForm();setDate(d);setNotice("");return true};
- const editManual=async(d:string)=>{if(saving)return;if(dirty&&!await confirm.ask("Discard unsaved changes?"))return;const saved=manualLogs[d];setDate(d);setInputs(Object.fromEntries(cats.map(c=>[c.key,durationInput(saved?.[c.key]||0)])) as Record<Cat,string[]>);setNotes(Object.fromEntries(cats.map(c=>[c.key,saved?.[noteKeys[c.key]]||""])) as Record<Cat,string>);setDirty(false);setEditing(true);setNotice("");setView("history");setTimeout(()=>document.getElementById("log-form")?.scrollIntoView({behavior:"smooth",block:"start"}),50)};
  const currentValues={...Object.fromEntries(cats.map(c=>[c.key,(Number(inputs[c.key][0])||0)*60+(Number(inputs[c.key][1])||0)])),spiritual:manualLogs[date]?.spiritual||0,...Object.fromEntries(cats.map(c=>[noteKeys[c.key],(Number(inputs[c.key][0])||Number(inputs[c.key][1]))?notes[c.key].trim():""]))} as Values;
  const draftTotal=total(currentValues),todayTotal=total(logs[today]);
  async function save(e:React.FormEvent){e.preventDefault();if(draftTotal>1440||cats.some(c=>inputs[c.key].some(v=>v!==""&&(!Number.isInteger(Number(v))||Number(v)<0))||Number(inputs[c.key][1])>59)){setNotice("Enter whole hours and 0–59 minutes, up to 24 hours total.");return}
- if(!editing&&draftTotal===0){setNotice("Enter some time to save.");return}
+ if(draftTotal===0){setNotice("Enter some time to save.");return}
  if(cats.some(c=>notes[c.key].trim()&&!currentValues[c.key])){setNotice("Add time for each activity with notes, or clear its notes.");return}
  const current=snapshot.current;
  if(!current){setNotice("Connect and sign in before saving your first log.");return}
  if(busy.current){setNotice("Syncing — try saving again in a moment.");return}
- const existing=current.pending[date]?.value||current.logs[date]||zero;
- const nextValues=manualEntryValues(existing,currentValues,editing);
- if(total(nextValues)>1440){setNotice("Saved and new manual time cannot exceed 24 hours per day.");return}
- if(cats.some(c=>(nextValues[noteKeys[c.key]]||"").length>2000)){setNotice("Combined notes exceed 2,000 characters. Shorten them or edit the saved activity.");return}
- setSaving(true);setNotice("");
- const pending={...current.pending,[date]:{base:current.pending[date]?.base||current.logs[date]||zero,value:{date,...nextValues}}};
- const persisted=publish({...current,pending});
- if(persisted)resetManualForm();
- setSynced(false);setNotice(persisted?"Saved on this device. Syncing…":"Local storage unavailable; trying to save online.");
+ if(manualDayMinutes(visibleLogs(current)[date],visibleSessions(current),date)+draftTotal>1440){setNotice("Saved and new manual time cannot exceed 24 hours per day.");return}
+ const pendingSessions={...current.pendingSessions};
+ for(const c of cats){if(!currentValues[c.key])continue;const id=crypto.randomUUID();pendingSessions[id]={id,date,category:c.key,durationSeconds:currentValues[c.key]*60,completedAt:Date.now(),note:notes[c.key].trim(),source:"manual"}}
+ const next={...current,pendingSessions};
+ if(!storeSnapshot(next)){setNotice("Device storage is unavailable. Please try again.");return}
+ setSaving(true);publish(next);resetManualForm();setSynced(false);setNotice("Saved on this device. Syncing…");
  await load();
- if(!persisted){if(snapshot.current?.account===current.account&&!snapshot.current.pending[date])resetManualForm();else setNotice("Could not save offline. Keep this app open and reconnect to sync.");}
-
  setSaving(false);
  }
  async function finishSession(session:Session){
@@ -186,7 +190,8 @@ export default function Dashboard(){
  }
  async function deleteSession(session:Session){
   if(busy.current||!snapshot.current)return;
-  if(!await confirm.ask("Delete this saved timed session? Its time and milestone will be removed."))return;
+  if(!await confirm.ask(isManual(session)?"Delete this saved manual activity?":"Delete this saved timed session? Its time and milestone will be removed."))return;
+  if(busy.current||!snapshot.current)return;
   const current=snapshot.current,next={...current,pendingSessions:{...current.pendingSessions,[session.id]:null}};
   if(!storeSnapshot(next)){setNotice("Device storage is unavailable. Please try again.");return}
   publish(next);setSynced(false);await load();
@@ -199,6 +204,23 @@ export default function Dashboard(){
   const next={...current,pending:{...current.pending,[d]:{base:current.pending[d]?.base||current.logs[d]||zero,value}}};
   publish(next);setSynced(false);await load();
  }
+ function saveEdited(entry:EditableEntry):string|null{
+  const current=snapshot.current;if(!current||busy.current)return "Wait for syncing to finish and try again.";
+  const legacy=visibleLogs(current)[entry.date],all=visibleSessions(current);
+  let next:Snapshot;
+  if(entry.legacy){
+   if(!legacy||!legacy[entry.category])return "This activity no longer exists.";
+   if(manualDayMinutes(legacy,all,entry.date)-legacy[entry.category]+entry.durationSeconds/60>1440)return "Manual time cannot exceed 24 hours per day.";
+   const value={...legacy,[entry.category]:entry.durationSeconds/60,[noteKeys[entry.category]]:entry.note||""};
+   next={...current,pending:{...current.pending,[entry.date]:{base:current.pending[entry.date]?.base||current.logs[entry.date]||zero,value}}};
+  }else{
+   const original=all.find(s=>s.id===entry.id);if(!original)return "This activity no longer exists.";
+   if(isManual(original)&&manualDayMinutes(legacy,all,entry.date,entry.id)+entry.durationSeconds/60>1440)return "Manual time cannot exceed 24 hours per day.";
+   next={...current,pendingSessions:{...current.pendingSessions,[entry.id]:{...original,durationSeconds:entry.durationSeconds,note:entry.note,edited:true}}};
+  }
+  if(!storeSnapshot(next))return "Device storage is unavailable. Please try again.";
+  publish(next);setSynced(false);setNotice("Saved changes. Syncing…");void load();return null;
+ }
  const week=weekStart(today),weekDays=getDays(week,7).filter(d=>d<=today);
  const bestWeek=Math.max(0,...weekDays.map(d=>total(logs[d])));
  const allDays=Object.keys(logs).filter(d=>d<=today).sort();
@@ -206,7 +228,8 @@ export default function Dashboard(){
  let streak=0;let cursor=today;if(todayTotal<180)cursor=shift(today,-1);while(total(logs[cursor])>=180){streak++;cursor=shift(cursor,-1)}
  let longest=0,run=0,prev="";for(const d of allDays){run=total(logs[d])>=180?(prev&&shift(prev,1)===d?run+1:1):0;longest=Math.max(longest,run);prev=d}
  const weekTotal=weekDays.reduce((s,d)=>s+total(logs[d]),0);
- const recent=allDays.filter(d=>total(logs[d])>0).reverse();
+ const historyStart=shift(week,historyOffset*7),historyEnd=shift(historyStart,6);
+ const recent=allDays.filter(d=>d>=historyStart&&d<=historyEnd&&total(logs[d])>0).reverse();
  // Do not render the default page until the device-local route has been restored.
  if(view===null)return <div className="startup-screen" aria-busy="true" role="status"><div className="brand-icon"><Activity size={23}/></div><span>Loading Momentum…</span></div>;
  return <div className="shell">
@@ -232,12 +255,13 @@ export default function Dashboard(){
  <div className="analytics-heading"><h2>Performance</h2></div><div className="charts"><Chart kind="week" logs={logs} today={today} sessions={sessions} manualLogs={manualLogs}/><Chart kind="month" logs={logs} today={today} sessions={sessions} manualLogs={manualLogs}/></div></>}
  {view==="settings"&&<ThemeSettings appearance={appearance} onChange={setAppearance} email={email} syncLabel={syncLabel} offline={offline}/>}
  {view==="workspace"&&<Workspace account={account} onFinish={finishSession} syncing={syncing}/>}
- {view==="history"&&<div className="history-layout"><section className="card log-card" id="log-form"><div className="section-top"><div><h2>Log time manually</h2></div><div className="log-icon"><Pencil size={21}/></div></div><form onSubmit={save}>{editing&&<div className="date-control"><strong>Editing saved daily log</strong><button type="button" className="secondary" disabled={saving} onClick={async()=>{if(!dirty||await confirm.ask("Discard unsaved changes?")){resetManualForm();setNotice("")}}}>Cancel edit</button></div>}<div className="date-control"><label htmlFor="date">Date</label><div className="date-actions"><button type="button" aria-label="Previous day" onClick={()=>choose(shift(date,-1))}><ChevronLeft size={17}/></button><ThemeCalendar value={date} max={today} onChange={choose}/><button type="button" aria-label="Next day" disabled={date>=today} onClick={()=>choose(shift(date,1))}><ChevronRight size={17}/></button></div></div>
+ {view==="history"&&<div className="history-layout"><section className="card log-card" id="log-form"><div className="section-top"><div><h2>Log time manually</h2></div><div className="log-icon"><Pencil size={21}/></div></div><form onSubmit={save}><div className="date-control"><label htmlFor="date">Date</label><div className="date-actions"><button type="button" aria-label="Previous day" onClick={()=>choose(shift(date,-1))}><ChevronLeft size={17}/></button><ThemeCalendar value={date} max={today} onChange={choose}/><button type="button" aria-label="Next day" disabled={date>=today} onClick={()=>choose(shift(date,1))}><ChevronRight size={17}/></button></div></div>
  {cats.map(c=><div className="manual-activity" key={c.key}><div className="input-row"><div className="cat-icon" style={{color:c.color,background:"color-mix(in srgb,"+c.color+" 14%,var(--panel))"}}><c.icon size={20}/></div><label>{c.name}</label><div className="time-input"><input aria-label={c.name+" hours"} type="number" disabled={saving} min="0" max="24" step="1" value={inputs[c.key][0]} onFocus={e=>e.target.select()} onChange={e=>{setDirty(true);setInputs(p=>({...p,[c.key]:[e.target.value,p[c.key][1]]}))}}/><span>h</span></div><div className="time-input"><input aria-label={c.name+" minutes"} type="number" disabled={saving} min="0" max="59" step="1" value={inputs[c.key][1]} onFocus={e=>e.target.select()} onChange={e=>{setDirty(true);setInputs(p=>({...p,[c.key]:[p[c.key][0],e.target.value]}))}}/><span>m</span></div></div><details className="manual-notes"><summary><StickyNote size={15}/>{notes[c.key].trim()?"Edit notes":"Add notes (optional)"}</summary><textarea className="note-input" disabled={saving} aria-label={c.name+" notes"} value={notes[c.key]} maxLength={2000} rows={3} placeholder="What did you work on?" onChange={e=>{setDirty(true);setNotes(p=>({...p,[c.key]:e.target.value}))}}/></details></div>)}
- <div className="log-total"><span>Manual total</span><strong>{fmt(draftTotal)}</strong></div><button className="primary save" disabled={saving||loading||syncing} type="submit">{saving?"Saving…":editing?"Save changes":"Save daily log"}<Check size={18}/></button>{notice&&<p role="status" className={"notice "+(notice.startsWith("Saved")?"success":"")}>{notice}</p>}</form></section><section className="card history"><div className="section-top"><div><h2>Saved activity</h2></div></div>{notice&&<p role="status" className="notice">{notice}</p>}{recent.length===0?<div className="empty"><CalendarDays size={40}/><h3>{loading?"Loading your activity…":"No entries yet"}</h3><p>Start a session or log time manually.</p><button className="primary" onClick={()=>setView("workspace")}>Open workspace</button></div>:recent.map(d=><div className="history-day" key={d}><div className="history-day-heading"><strong>{full(d)}, {d.slice(0,4)}</strong><strong>{fmt(total(logs[d]))}</strong></div>
- {cats.filter(c=>(manualLogs[d]?.[c.key]||0)>0).map(c=><div className="history-entry" key={c.key}><div className="cat-icon" style={{color:c.color,background:"color-mix(in srgb,"+c.color+" 14%,var(--panel))"}}><c.icon size={19}/></div><div className="history-entry-content"><strong>{c.name}</strong><small>Manual entry</small>{manualLogs[d][noteKeys[c.key]]&&<p className="saved-note">{manualLogs[d][noteKeys[c.key]]}</p>}</div><strong>{fmt(manualLogs[d][c.key])}</strong><button className="edit" disabled={saving||syncing} onClick={()=>editManual(d)}><Pencil size={16}/><span>Edit</span></button><button className="delete-entry" disabled={syncing} onClick={()=>deleteManual(d,c.key)} aria-label={"Delete "+c.name+" manual entry for "+d}><Trash2 size={17}/></button></div>)}
- {sessions.filter(s=>s.date===d).sort((a,b)=>b.completedAt-a.completedAt).map(s=>{const c=cats.find(c=>c.key===s.category)!;const award=getTier(s.category,s.durationSeconds);return <div className="history-entry" key={s.id}><div className="cat-icon" style={{color:c.color,background:"color-mix(in srgb,"+c.color+" 14%,var(--panel))"}}><c.icon size={19}/></div><div className="history-entry-content"><strong>{c.name}</strong><small><i style={{background:award.color}}/> {award.name}</small>{s.note&&<p className="saved-note">{s.note}</p>}</div><strong className="session-time">{clock(s.durationSeconds*1000)}</strong><button className="delete-entry" disabled={syncing} onClick={()=>deleteSession(s)} aria-label={"Delete timed "+c.name+" session"}><Trash2 size={17}/></button></div>})}
+ <div className="log-total"><span>Manual total</span><strong>{fmt(draftTotal)}</strong></div><button className="primary save" disabled={saving||loading||syncing} type="submit">{saving?"Saving…":"Save daily log"}<Check size={18}/></button>{notice&&<p role="status" className={"notice "+(notice.startsWith("Saved")?"success":"")}>{notice}</p>}</form></section><section className="card history"><div className="section-top"><div><h2>Saved activity</h2></div></div><div className="history-week-picker"><button type="button" aria-label="Previous activity week" onClick={()=>setHistoryOffset(o=>o-1)}><ChevronLeft size={18}/></button><span>{historyOffset===0?"This week · ":""}{short(historyStart)} – {short(historyEnd)}</span><button type="button" aria-label="Next activity week" disabled={historyOffset>=0} onClick={()=>setHistoryOffset(o=>o+1)}><ChevronRight size={18}/></button></div>{notice&&<p role="status" className="notice">{notice}</p>}{recent.length===0?<div className="empty"><CalendarDays size={40}/><h3>{loading?"Loading your activity…":"No entries this week"}</h3><p>Start a session or log time manually.</p><button className="primary" onClick={()=>setView("workspace")}>Open workspace</button></div>:recent.map(d=><div className="history-day" key={d}><div className="history-day-heading"><strong>{full(d)}, {d.slice(0,4)}</strong><strong>{fmt(total(logs[d]))}</strong></div>
+ {cats.filter(c=>(manualLogs[d]?.[c.key]||0)>0).map(c=><div className="history-entry" key={c.key}><div className="cat-icon" style={{color:c.color,background:"color-mix(in srgb,"+c.color+" 14%,var(--panel))"}}><c.icon size={19}/></div><div className="history-entry-content"><strong>{c.name}</strong><small>Manual entry</small>{manualLogs[d][noteKeys[c.key]]&&<p className="saved-note">{manualLogs[d][noteKeys[c.key]]}</p>}</div><strong>{fmt(manualLogs[d][c.key])}</strong><button className="edit" disabled={saving||syncing} onClick={()=>setEditing({id:"legacy-"+d+"-"+c.key,category:c.key,date:d,durationSeconds:manualLogs[d][c.key]*60,completedAt:0,note:manualLogs[d][noteKeys[c.key]],source:"manual",legacy:true})}><Pencil size={16}/><span>Edit</span></button><button className="delete-entry" disabled={syncing} onClick={()=>deleteManual(d,c.key)} aria-label={"Delete "+c.name+" manual entry for "+d}><Trash2 size={17}/></button></div>)}
+ {sessions.filter(s=>s.date===d).sort((a,b)=>b.completedAt-a.completedAt).map(s=>{const c=cats.find(c=>c.key===s.category)!;const award=getTier(s.category,s.durationSeconds);return <div className="history-entry" key={s.id}><div className="cat-icon" style={{color:c.color,background:"color-mix(in srgb,"+c.color+" 14%,var(--panel))"}}><c.icon size={19}/></div><div className="history-entry-content"><strong>{c.name}</strong><small>{isManual(s)?"Manual entry":<><i style={{background:award.color}}/> {award.name}</>}</small>{s.note&&<p className="saved-note">{s.note}</p>}</div><strong className="session-time">{isManual(s)?fmt(s.durationSeconds/60):clock(s.durationSeconds*1000)}</strong><button className="edit" disabled={saving||syncing} onClick={()=>setEditing(s)}><Pencil size={16}/><span>Edit</span></button><button className="delete-entry" disabled={syncing} onClick={()=>deleteSession(s)} aria-label={"Delete "+c.name+" activity"}><Trash2 size={17}/></button></div>})}
  </div>)}</section></div>}
  <footer><Cloud size={15}/>{synced?"Your progress is synced across devices.":loading?"Connecting to your account…":pendingCount?"Pending edits will sync when online.":offline?"Offline — showing this device’s saved data.":"Progress is not currently synced."}</footer>
+ {editing&&<EditActivity key={editing.id} entry={editing} onClose={()=>setEditing(null)} onSave={saveEdited}/>}
  {confirm.dialog}</main></div>
 }
