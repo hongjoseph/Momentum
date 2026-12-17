@@ -8,6 +8,7 @@ export const dayTotal=(l?:Log)=>categories.reduce((n,k)=>n+(l?.[k]||0),0);
 export const monthKey=(year:number,index:number)=>year+"-"+String(index+1).padStart(2,"0");
 export function daysOfMonth(year:number,index:number){return Array.from({length:new Date(year,index+1,0).getDate()},(_,i)=>keyOf(new Date(year,index,i+1,12)))}
 export const formatMinutes=(n:number)=>{const m=Math.round(n);return n>0&&n<1?Math.round(n*60)+"s":m<60?m+"m":Math.floor(m/60)+"h"+(m%60?" "+m%60+"m":"")};
+export function yearlyTimedSessions(sessions:Session[],year:number,today:string){return sessions.filter(s=>!isManual(s)&&s.date.startsWith(year+"-")&&s.date<=today)}
 export function rarityCounts(sessions:Session[]){return tiers.map(t=>sessions.filter(s=>!isManual(s)&&getTier(s.category,s.durationSeconds).name===t.name).length)}
 export function monthlyStats(year:number,index:number,logs:Record<string,Log>,sessions:Session[],today:string,first:string|null){
  const days=daysOfMonth(year,index), eligible=days.filter(d=>d<=today&&first&&d>=first);
