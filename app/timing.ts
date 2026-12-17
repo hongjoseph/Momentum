@@ -1,5 +1,5 @@
 import type { Cat,Log } from "./offline";
-export type Session={id:string;category:Cat;date:string;durationSeconds:number;completedAt:number;note?:string};
+export type Session={id:string;category:Cat;date:string;durationSeconds:number;completedAt:number;note?:string;source?:"timed"|"manual";edited?:boolean};
 export type Timer={id:string;account:string;category:Cat;elapsedMs:number;runningSince:number|null};
 export const tiers=[
  {name:"Plankton",color:"#a1a6ae",description:"A session completed."},
@@ -20,3 +20,8 @@ export function clock(ms:number){const s=Math.floor(Math.max(0,ms)/1000);return 
 export function readTimer(account:string):Timer|null{try{const raw=localStorage.getItem("momentum-timer-"+account);if(!raw)return null;const t=JSON.parse(raw) as Timer;return t.account===account&&typeof t.id==="string"&&["study","project","physical"].includes(t.category)&&Number.isFinite(t.elapsedMs)&&(t.runningSince===null||Number.isFinite(t.runningSince))?t:null}catch{return null}}
 export function writeTimer(account:string,t:Timer|null){try{if(t)localStorage.setItem("momentum-timer-"+account,JSON.stringify(t));else localStorage.removeItem("momentum-timer-"+account);return true}catch{return false}}
 export function combineLogs(manual:Record<string,Log>,sessions:Session[]){const result=Object.fromEntries(Object.entries(manual).map(([date,l])=>[date,{...l}]));for(const s of sessions){const log=result[s.date]||{date:s.date,study:0,project:0,physical:0,spiritual:0};log[s.category]+=s.durationSeconds/60;result[s.date]=log}return result}
+
+export function isManual(s:Session){return s.source==="manual"}
+export function manualDayMinutes(legacy:Log|undefined,sessions:Session[],date:string,excludeId?:string){
+ return (legacy?.study||0)+(legacy?.project||0)+(legacy?.physical||0)+sessions.filter(s=>s.date===date&&isManual(s)&&s.id!==excludeId).reduce((sum,s)=>sum+s.durationSeconds/60,0);
+}
