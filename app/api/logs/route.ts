@@ -12,7 +12,7 @@ export async function GET(){
  const user=await getChatGPTUser();
  if(!user) return response({error:"Sign in to access your logs."},401);
  const logs=await getDb().select({date:dailyLogs.date,study:dailyLogs.study,project:dailyLogs.project,physical:dailyLogs.physical,spiritual:dailyLogs.spiritual,studyNote:dailyLogs.studyNote,projectNote:dailyLogs.projectNote,physicalNote:dailyLogs.physicalNote}).from(dailyLogs).where(eq(dailyLogs.userId,user.userId));
- const sessions=await getDb().select({id:timedSessions.id,category:timedSessions.category,date:timedSessions.date,durationSeconds:timedSessions.durationSeconds,completedAt:timedSessions.completedAt,note:timedSessions.note}).from(timedSessions).where(and(eq(timedSessions.userId,user.userId),eq(timedSessions.deleted,false)));
+ const sessions=await getDb().select({id:timedSessions.id,category:timedSessions.category,date:timedSessions.date,durationSeconds:timedSessions.durationSeconds,completedAt:timedSessions.completedAt,note:timedSessions.note,source:timedSessions.source}).from(timedSessions).where(and(eq(timedSessions.userId,user.userId),eq(timedSessions.deleted,false)));
  return response({logs,sessions,account:user.userId,email:user.email});
 }
 export async function PUT(req:Request){
