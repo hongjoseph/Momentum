@@ -19,5 +19,6 @@ export const timedSessions = sqliteTable("timed_sessions", {
   durationSeconds:integer("duration_seconds").notNull(),
   completedAt:integer("completed_at").notNull(),
   note:text("note").notNull().default(""),
+  source:text("source",{enum:["timed","manual"]}).notNull().default("timed"),
   deleted:integer("deleted",{mode:"boolean"}).notNull().default(false),
 },t=>[primaryKey({columns:[t.userId,t.id]})]);
