@@ -1,0 +1,1 @@
+ALTER TABLE `timed_sessions` ADD `source` text DEFAULT 'timed' NOT NULL;
