@@ -42,3 +42,14 @@ export function visibleSessions(s:Snapshot):Session[]{const all={...s.sessions};
 const lockKey="momentum-offline-auth-required";
 export function offlineLocked(){try{return localStorage.getItem(lockKey)==="1"}catch{return true}}
 export function setOfflineLocked(locked:boolean){try{if(locked)localStorage.setItem(lockKey,"1");else localStorage.removeItem(lockKey)}catch{}}
+
+// New manual entries add to the day's saved totals; explicit edits replace them.
+export function manualEntryValues(existing:Values,draft:Values,editing:boolean):Values {
+ const next={...existing};
+ for(const k of activeKeys){
+  const field=noteKeys[k];
+  next[k]=editing?draft[k]:existing[k]+draft[k];
+  next[field]=editing?(draft[k]?draft[field]||"":""):[existing[field]||"",draft[field]||""].filter(Boolean).join("\n");
+ }
+ return next;
+}
