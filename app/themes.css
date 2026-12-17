@@ -74,3 +74,8 @@ html[data-theme="play"] body{background-image:radial-gradient(color-mix(in srgb,
 .legend i.trend-legend{width:17px;height:3px;border-radius:2px}
 
 .line-slots .bar-slot:hover,.line-slots .bar-slot:focus-visible{z-index:4}
+.history-week-picker{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 10px;margin-bottom:12px;background:var(--soft);border:1px solid var(--line);border-radius:var(--small-radius);font-weight:650;font-size:14px;color:var(--ink)}
+.history-week-picker button{display:grid;place-items:center;padding:5px;background:var(--panel);border:1px solid var(--line);color:var(--ink);border-radius:var(--small-radius)}
+.edit-time-fields{display:flex;gap:10px;margin-bottom:18px}
+.edit-time-fields label{flex:1;min-width:0;display:grid;gap:6px;font-size:14px;font-weight:600}
+.edit-time-fields input{width:100%;min-width:0;padding:10px;background:var(--panel);border:1px solid var(--line);color:var(--ink);border-radius:var(--small-radius)}
