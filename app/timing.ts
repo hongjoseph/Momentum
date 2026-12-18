@@ -6,7 +6,7 @@ export const tiers=[
  {name:"Schooler",color:"#79e4e2",description:"A strong session."},
  {name:"Rare",color:"#ff656d",description:"A remarkable session."},
  {name:"Deep Cut",color:"#b179ff",description:"An extraordinary session."},
- {name:"One in a Momentillion",color:"#ffcb56",description:"An exceptional session."},
+ {name:"One in a Momentillion",color:"#ffc400",description:"An exceptional session."},
 ] as const;
 export function getTier(category:Cat,seconds:number){
  const [first,second,third,fourth]=category==="physical"?[15,45,75,105]:[20,60,150,300];
