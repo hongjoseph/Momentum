@@ -97,3 +97,17 @@ html[data-theme="play"] body{background-image:radial-gradient(color-mix(in srgb,
 @media(max-width:1050px){.heat-months{grid-template-columns:repeat(4,minmax(0,1fr))}.rarity-collection{grid-template-columns:repeat(3,minmax(0,1fr))}.wrapped-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:820px){.sidebar nav{flex-wrap:wrap}.sidebar nav button{flex:1 1 auto}.heat-months{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:600px){.sidebar nav{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px}.sidebar nav button{white-space:normal;min-height:39px;justify-content:center;line-height:1.15;font-size:12px}.annual-page{gap:15px}.collection-banner{padding:18px;gap:16px}.collection-emblem{width:64px;height:64px}.collection-emblem svg{width:30px}.collection-stat>strong{font-size:32px}.collection-metrics{gap:18px}.collection-metrics strong{font-size:21px}.annual-card{padding:15px}.collection-heading h2{font-size:19px}.rarity-collection,.wrapped-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.collector-art{height:95px}.collector-info>span{min-height:34px}.heat-months{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 8px}.heat-grid{gap:2px}.heat-weekday{font-size:9px}.heat-cell{border-radius:2px}.heat-legend{gap:4px}.heat-legend small{font-size:10px}.year-bars{gap:2px}.year-slot>span{font-size:9px}.year-chart{gap:6px}.wrap-card{padding:11px}.wrap-detail strong{font-size:16px}.wrap-art{height:75px}.wrapped-count{font-size:12px}}
+
+/* A saturated, luminous gold reserved for the highest rarity. */
+.momentillion-counter{background:linear-gradient(110deg,#ffe48a,#fff3c1);border-color:#e5b000;color:#784400}
+.momentillion-counter strong,.momentillion-counter svg{color:#875000}
+html[data-mode="dark"] .momentillion-counter{background:linear-gradient(110deg,#513a06,#382800);border-color:#b78900;color:#ffdc53}
+html[data-mode="dark"] .momentillion-counter strong,html[data-mode="dark"] .momentillion-counter svg{color:#ffc400}
+.collector-card:last-child.discovered{border-color:#e5b000;box-shadow:0 0 16px #ffc40028}
+.collector-card:last-child.discovered .collector-art{background:radial-gradient(ellipse at 50% 40%,#b47a08,#50330a 58%,#261800);color:#ffdf54}
+.collector-card:last-child.discovered .collector-info strong{color:color-mix(in srgb,#ffc400 45%,var(--ink))}
+html .reward-overlay.momentillion-reward .reward-content{--reward-base:#261a05;--ink:#fff8d5;--muted:#f4db93;--soft:#ffffff19;--accent:#ffc400;--on-accent:#271a00;background:radial-gradient(ellipse at 50% 0%,#805300,#332203 58%,#211500 100%);border-color:#ffc400;box-shadow:0 0 100px #ffc40066}
+.momentillion-reward .reward-content h2,.momentillion-reward .reward-emblem{color:#ffdb38;text-shadow:0 0 22px #ffc40080}
+.momentillion-reward .reward-pulse{background:#ffc400;animation:momentillion-gold-pulse 1.8s ease-out 1 both}
+@keyframes momentillion-gold-pulse{0%{opacity:0}24%{opacity:.64}100%{opacity:.17}}
+@media(prefers-reduced-motion:reduce){.momentillion-reward .reward-pulse{animation:none;opacity:.13}.momentillion-reward .reward-content{animation:none}}
