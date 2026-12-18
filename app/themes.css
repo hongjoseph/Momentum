@@ -103,9 +103,18 @@ html[data-theme="play"] body{background-image:radial-gradient(color-mix(in srgb,
 .momentillion-counter strong,.momentillion-counter svg{color:#875000}
 html[data-mode="dark"] .momentillion-counter{background:linear-gradient(110deg,#513a06,#382800);border-color:#b78900;color:#ffdc53}
 html[data-mode="dark"] .momentillion-counter strong,html[data-mode="dark"] .momentillion-counter svg{color:#ffc400}
-.collector-card:last-child.discovered{border-color:#e5b000;box-shadow:0 0 16px #ffc40028}
-.collector-card:last-child.discovered .collector-art{background:radial-gradient(ellipse at 50% 40%,#b47a08,#50330a 58%,#261800);color:#ffdf54}
-.collector-card:last-child.discovered .collector-info strong{color:color-mix(in srgb,#ffc400 45%,var(--ink))}
+/* Foil finish stays visibly golden even before the rarity is earned. */
+.collector-card:last-child{border-color:#e7af05;background:linear-gradient(155deg,color-mix(in srgb,#ffc400 18%,var(--panel)),var(--panel) 64%);box-shadow:0 0 15px #ffbe0029}
+.collector-card:last-child .collector-art{filter:none;opacity:1;background:radial-gradient(circle at 50% 48%,#fff0a0 0%,transparent 34%),linear-gradient(135deg,#a66b00 0%,#f3b400 23%,#ffe45d 46%,#ffc400 64%,#b87500 100%);color:#794200}
+.collector-card:last-child .collector-ring{border-color:#fff8b8;box-shadow:0 0 0 10px #fff1a24d,0 0 0 20px #f9bd1b40,0 0 24px #fff6b1}
+.collector-card:last-child .collector-art>svg{color:#834500;filter:drop-shadow(0 0 4px #fff7c7) drop-shadow(0 0 12px #ffef81)}
+.collector-card:last-child .collector-art::before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 19% 25%,#fff 0 1px,transparent 3px),radial-gradient(circle at 81% 18%,#fff 0 1.5px,transparent 4px),radial-gradient(circle at 76% 74%,#fff3bf 0 2px,transparent 5px),radial-gradient(circle at 25% 78%,#fff3bf 0 1px,transparent 4px);pointer-events:none}
+.collector-card:last-child .collector-art::after{content:"";position:absolute;inset:-50% -80%;background:linear-gradient(115deg,transparent 34%,#fff9d700 43%,#fff9d799 50%,#fff9d700 57%,transparent 65%);transform:translateX(-65%);animation:momentillion-foil 5s ease-in-out infinite;pointer-events:none}
+.collector-card:last-child .collector-info strong{color:color-mix(in srgb,#bb8100 65%,var(--ink))}
+html[data-mode="dark"] .collector-card:last-child .collector-info strong{color:#ffd84c}
+.collector-card:last-child.discovered{border-color:#ffc400;box-shadow:0 0 20px #ffc40050}
+@keyframes momentillion-foil{0%,55%{transform:translateX(-65%)}85%,100%{transform:translateX(65%)}}
+@media(prefers-reduced-motion:reduce){.collector-card:last-child .collector-art::after{animation:none;transform:translateX(0);opacity:.35}}
 html .reward-overlay.momentillion-reward .reward-content{--reward-base:#261a05;--ink:#fff8d5;--muted:#f4db93;--soft:#ffffff19;--accent:#ffc400;--on-accent:#271a00;background:radial-gradient(ellipse at 50% 0%,#805300,#332203 58%,#211500 100%);border-color:#ffc400;box-shadow:0 0 100px #ffc40066}
 .momentillion-reward .reward-content h2,.momentillion-reward .reward-emblem{color:#ffdb38;text-shadow:0 0 22px #ffc40080}
 .momentillion-reward .reward-pulse{background:#ffc400;animation:momentillion-gold-pulse 1.8s ease-out 1 both}
