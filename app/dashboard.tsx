@@ -21,6 +21,24 @@ const weekStart=(s:string)=>shift(s,-((fromKey(s).getDay()+6)%7));
 const monthStart=(s:string)=>s.slice(0,7)+"-01";
 const monthShift=(s:string,n:number)=>{let d=fromKey(monthStart(s));d.setMonth(d.getMonth()+n);return dateKey(d)};
 function getDays(start:string,count:number){return Array.from({length:count},(_,i)=>shift(start,i))}
+// Bound each network request so the sync lock cannot get stuck indefinitely.
+class SyncFailure extends Error {constructor(message:string,public status?:number){super(message)}}
+async function syncRequest(path:string,options:RequestInit={}){
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
+ try{
+  const res=await fetch(path,{...options,cache:"no-store",credentials:"same-origin",signal:controller.signal});
+  if(res.status===401||res.status===403||res.redirected)throw new SyncFailure("Sign in again to sync your progress.",401);
+  if(!res.ok&&res.status!==409&&res.status!==400&&res.status!==422)throw new SyncFailure("Sync server returned HTTP "+res.status+". Your pending logs are safe.",res.status);
+  const contentType=res.headers.get("content-type")||"";
+  if(res.ok&&contentType.includes("text/html"))throw new SyncFailure("Sign in again to sync your progress.",401);
+  if(!contentType.includes("application/json"))throw new SyncFailure("The sync server returned an unexpected response. Try again.");
+  await res.clone().arrayBuffer(); // Keep the timeout active until the response body has arrived.
+  return res;
+ }catch(error){
+  if(error instanceof SyncFailure)throw error;
+  throw new SyncFailure(navigator.onLine?"Could not reach the sync server. Try again.":"You are offline. Your pending logs are saved on this device.");
+ }finally{clearTimeout(timeout)}
+}
 function Chart({kind,logs,today,sessions=[],manualLogs}:{kind:"week"|"month",logs:Record<string,Log>,today:string,sessions?:Session[],manualLogs:Record<string,Log>}){
  const [offset,setOffset]=useState(0),[category,setCategory]=useState<"all"|Cat>("all"),[hover,setHover]=useState<string|null>(null),[day,setDay]=useState<string|null>(null);
  const [chartView,setChartView]=useState<"bar"|"line">("bar");
@@ -87,18 +105,14 @@ export default function Dashboard(){
  const snapshot=useRef<Snapshot|null>(null),busy=useRef(false);
  const [sessions,setSessions]=useState<Session[]>([]),[account,setAccount]=useState<string|null>(null),[email,setEmail]=useState<string|null>(null);
  const logs=useMemo(()=>combineLogs(manualLogs,sessions),[manualLogs,sessions]);
- const [pendingCount,setPendingCount]=useState(0),[conflicts,setConflicts]=useState<string[]>([]),[offline,setOffline]=useState(false),[syncing,setSyncing]=useState(false);
+ const [pendingCount,setPendingCount]=useState(0),[conflicts,setConflicts]=useState<string[]>([]),[offline,setOffline]=useState(false),[syncing,setSyncing]=useState(false),[syncIssue,setSyncIssue]=useState("");
  const [installEvent,setInstallEvent]=useState<(Event & {prompt:()=>Promise<void>;userChoice:Promise<{outcome:string}>})|null>(null),[standalone,setStandalone]=useState(false);
  const publish=useCallback((s:Snapshot)=>{if(snapshot.current&&snapshot.current.account!==s.account)setEditing(null);snapshot.current=s;const persisted=storeSnapshot(s);setManualLogs(visibleLogs(s));setSessions(visibleSessions(s));setAccount(s.account);setEmail(s.email||null);setPendingCount(Object.keys(s.pending).length+Object.keys(s.pendingSessions||{}).length);return persisted},[]);
  const load=useCallback(async()=>{
   if(busy.current)return;busy.current=true;setSyncing(true);
   try{
-   let res:Response;
-   try{res=await fetch("/api/logs",{cache:"no-store",credentials:"same-origin"})}catch{throw new Error("network")}
-   if(res.status===401||res.status===403||res.redirected||!(res.headers.get("content-type")||"").includes("application/json")){
-    setOfflineLocked(true);snapshot.current=null;setManualLogs({});setSessions([]);setEditing(null);setAccount(null);setEmail(null);setPendingCount(0);setConflicts([]);setSynced(false);setOffline(false);setNotice("Sign in to ChatGPT to access your saved progress.");return;
-   }
-   if(!res.ok)throw new Error("network");
+   const res=await syncRequest("/api/logs");
+   if(!res.ok)throw new SyncFailure("Could not read saved progress (HTTP "+res.status+").",res.status);
    const {logs:rows,sessions:remoteSessions,account,email}=await res.json() as {logs:Log[];sessions:Session[];account:string;email?:string};
    if(typeof account!=="string"||!Array.isArray(rows))throw new Error("network");
    setOfflineLocked(false);
@@ -106,31 +120,37 @@ export default function Dashboard(){
    const prior=snapshot.current||readSnapshot();
    const next:Snapshot={account,email,logs:remote,pending:prior?.account===account?{...prior.pending}:{},sessions:Object.fromEntries((remoteSessions||[]).map(s=>[s.id,s])),pendingSessions:prior?.account===account?{...prior.pendingSessions}:{}};
    const conflictDates:string[]=[];
-   let changed=false;
+   let changed=false, rejected=false;
    for(const [d,p] of Object.entries(next.pending)){
     const cloud=remote[d]||zero, merged=mergePending(p,cloud);
     if(!merged){conflictDates.push(d);continue}
     if(!equal(merged,cloud)){
-     const result=await fetch("/api/logs",{method:"PUT",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify({date:d,...merged,account,expected:cloud})});
+     const result=await syncRequest("/api/logs",{method:"PUT",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify({date:d,...merged,account,expected:cloud})});
      if(result.status===409){conflictDates.push(d);continue}
-     if(!result.ok||result.redirected)throw new Error("network");
+     if(result.status===400||result.status===422){rejected=true;continue}
+     if(!result.ok)throw new SyncFailure("Could not save daily activity (HTTP "+result.status+").",result.status);
     }
     if(keys.every(k=>merged[k]===0))delete next.logs[d];else next.logs[d]={date:d,...merged};
     delete next.pending[d];changed=true;publish(next);
    }
    for(const [id,session] of Object.entries(next.pendingSessions||{})){
-    const result=await fetch("/api/sessions",{method:session?(session.edited?"PUT":"POST"):"DELETE",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify(session?{...session,account}:{id,account})});
-    if(!result.ok||result.redirected)throw new Error("network");
+    const result=await syncRequest("/api/sessions",{method:session?(session.edited?"PUT":"POST"):"DELETE",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify(session?{...session,account}:{id,account})});
+    if(result.status===400||result.status===422||result.status===409){rejected=true;continue}
+    if(!result.ok)throw new SyncFailure("Could not save a session (HTTP "+result.status+").",result.status);
     if(session)next.sessions![id]=session;else delete next.sessions![id];
     delete next.pendingSessions![id];changed=true;publish(next);
    }
-   publish(next);setOffline(false);setConflicts(conflictDates);setSynced(!Object.keys(next.pending).length&&!Object.keys(next.pendingSessions||{}).length);
-   if(conflictDates.length)setNotice("Some dates changed on another device. Choose which version to keep below.");
+   publish(next);setOffline(false);setSyncIssue(rejected?"One or more logs could not be accepted by the server. They remain saved on this device.":"");setConflicts(conflictDates);setSynced(!Object.keys(next.pending).length&&!Object.keys(next.pendingSessions||{}).length);
+   if(rejected)setNotice("One or more logs could not be synced. They are still on this device.");
+   else if(conflictDates.length)setNotice("Some dates changed on another device. Choose which version to keep below.");
    else if(changed)setNotice("Saved to your account.");
-  }catch{
+  }catch(error){
+   if(error instanceof SyncFailure&&error.status===401){
+    setOfflineLocked(true);snapshot.current=null;setManualLogs({});setSessions([]);setEditing(null);setAccount(null);setEmail(null);setPendingCount(0);setConflicts([]);setSynced(false);setOffline(false);setSyncIssue("");setNotice("Sign in to ChatGPT to access your saved progress.");return;
+   }
    const local=offlineLocked()?null:snapshot.current||readSnapshot();
    if(local){publish(local);}
-   setOffline(true);setSynced(false);setNotice(local?"Offline — edits on this device will sync when you're back online.":"Connect to the internet and sign in once to enable offline access.");
+   setOffline(!navigator.onLine);setSynced(false);const message=error instanceof SyncFailure?error.message:"Unable to read synced data. Please try again.";setSyncIssue(message);setNotice(message);
   }finally{busy.current=false;setSyncing(false);setLoading(false)}
  },[publish]);
  useEffect(()=>{
@@ -147,7 +167,7 @@ export default function Dashboard(){
   }
   load();
   const refresh=()=>{setToday(dateKey(new Date()));load()};
-  const disconnected=()=>{setOffline(true);setSynced(false)};
+  const disconnected=()=>{setOffline(true);setSynced(false);setSyncIssue("")};
   const visible=()=>{if(document.visibilityState==="visible")refresh()};
   window.addEventListener("focus",refresh);window.addEventListener("online",refresh);window.addEventListener("offline",disconnected);document.addEventListener("visibilitychange",visible);
   const interval=window.setInterval(()=>{if(document.visibilityState==="visible"){setToday(dateKey(new Date()));if(navigator.onLine)load()}},30000);
@@ -235,7 +255,7 @@ export default function Dashboard(){
  <aside className="sidebar"><div className="brand"><div className="brand-icon"><Activity size={23}/></div><span>momentum<span className="brand-dot">.</span></span></div><nav><button className={view==="overview"?"active":""} onClick={()=>setView("overview")}><LayoutDashboard size={19}/> Overview</button><button className={view==="workspace"?"active":""} onClick={()=>setView("workspace")}><TimerIcon size={19}/> Workspace</button><button className={view==="history"?"active":""} onClick={()=>setView("history")}><List size={19}/> Activity log</button><button className={view==="birdseye"?"active":""} onClick={()=>setView("birdseye")}><Compass size={19}/> Birdseye View</button><button className={view==="settings"?"active":""} onClick={()=>setView("settings")}><Settings size={19}/> Settings</button></nav><div className="side-bottom"><div className="side-goal"><Flame size={21}/><strong>Daily goal</strong><span>3 hours of productivity</span><div className="mini-track"><div style={{width:Math.min(todayTotal/180*100,100)+"%"}}/></div><small>{fmt(todayTotal)} / 3h</small></div><div className="account"><Cloud size={19}/><div><strong>{syncLabel}</strong><small>ChatGPT account</small></div></div></div></aside>
  <main><header><div><div className="date-label"><CalendarDays size={15}/>{full(today)}, {today.slice(0,4)}</div><h1>{view==="overview"?"Your productivity":view==="workspace"?"Workspace":view==="settings"?"Settings":view==="birdseye"?"Birdseye View":"Activity log"}</h1></div><div className="header-actions">{installEvent&&!standalone&&<button className="install-button" onClick={installApp}><Download size={18}/> Install app</button>}{view!=="settings"&&<button className="primary header-button" onClick={()=>{setView("history");setTimeout(()=>document.getElementById("log-form")?.scrollIntoView({behavior:"smooth",block:"start"}),50)}}><Plus size={19}/> Log time</button>}</div></header>
  {!account&&!loading&&<section className="card sign-in-card"><div><h2>Sign in to track your progress</h2><p>Use your ChatGPT account to keep your logs, notes and streaks private and synced across your devices. Momentum receives your account ID and email to identify your records.</p></div><a className="primary sign-in-link" href="/signin-with-chatgpt?return_to=%2F" target="_top">Sign in with ChatGPT</a></section>}
- {offline||pendingCount||conflicts.length?<div className="sync-banner" role="status"><Cloud size={18}/><span>{conflicts.length?"Review same-day edits from two devices.":pendingCount?pendingCount+" daily log"+(pendingCount===1?"":"s")+" waiting to sync.": "You are offline. Previously saved data is available on this device."}</span>{!offline&&<button onClick={load} disabled={syncing}>Sync now</button>}</div>:null}
+ {offline||pendingCount||conflicts.length||syncIssue?<div className="sync-banner" role="status"><Cloud size={18}/><span>{conflicts.length?"Review same-day edits from two devices.":syncIssue?syncIssue+(pendingCount?" "+pendingCount+" pending.":""):pendingCount?pendingCount+" activity log"+(pendingCount===1?"":"s")+" waiting to sync.": "You are offline. Previously saved data is available on this device."}</span><button onClick={load} disabled={syncing}>{syncing?"Syncing…":"Sync now"}</button></div>:null}
  {conflicts.map(d=><div key={d} className="sync-banner conflict"><span><strong>{full(d)}</strong> was edited on another device. Device: {fmt(total(snapshot.current?.pending[d]?.value))}; cloud: {fmt(total(snapshot.current?.logs[d]))}.</span><button disabled={syncing} onClick={()=>resolveConflict(d,true)}>Keep device</button><button disabled={syncing} onClick={()=>resolveConflict(d,false)}>Keep cloud</button></div>)}
  {view==="overview"&&<>
  <section className="hero">
