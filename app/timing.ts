@@ -8,9 +8,13 @@ export const tiers=[
  {name:"Deep Cut",color:"#b179ff",description:"An extraordinary session."},
  {name:"One in a Momentillion",color:"#ffc400",description:"An exceptional session."},
 ] as const;
-export function getTier(category:Cat,seconds:number){
- const [first,second,third,fourth]=category==="physical"?[15,45,75,105]:[20,60,150,300];
- const i=seconds<=first*60?0:seconds<second*60?1:seconds<third*60?2:seconds<fourth*60?3:4;
+// Preserve the original rarity rules for sessions completed before the threshold update.
+export const rarityThresholdUpdatedAt=Date.parse("2026-12-20T03:26:15Z");
+export function getTier(category:Cat,seconds:number,completedAt=Infinity){
+ const newer=category!=="physical"&&completedAt>=rarityThresholdUpdatedAt;
+ const [first,second,third,fourth]=category==="physical"?[15,45,75,105]:[newer?30:20,60,150,300];
+ const plankton=newer?seconds<first*60:seconds<=first*60;
+ const i=plankton?0:seconds<second*60?1:seconds<third*60?2:seconds<fourth*60?3:4;
  return tiers[i]
 }
 export function elapsed(t:Timer,now=Date.now()){return t.elapsedMs+(t.runningSince===null?0:Math.max(0,now-t.runningSince))}
