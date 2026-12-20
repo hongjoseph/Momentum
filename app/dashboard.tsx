@@ -24,10 +24,11 @@ function getDays(start:string,count:number){return Array.from({length:count},(_,
 // Bound each network request so the sync lock cannot get stuck indefinitely.
 class SyncFailure extends Error {constructor(message:string,public status?:number){super(message)}}
 async function syncRequest(path:string,options:RequestInit={}){
- const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),30000);
+ const stage=path==="/api/sessions"?"activity upload":options.method==="PUT"?"daily log upload":"account data download";
  try{
-  const res=await fetch(path,{...options,cache:"no-store",credentials:"same-origin",signal:controller.signal});
-  if(res.status===401||res.status===403||res.redirected)throw new SyncFailure("Sign in again to sync your progress.",401);
+  const res=await fetch(path,{...options,cache:"no-store",credentials:"same-origin",redirect:"manual",signal:controller.signal});
+  if(res.status===401||res.status===403||res.type==="opaqueredirect"||(res.status>=300&&res.status<400)||res.redirected)throw new SyncFailure("Sign in again to sync your progress.",401);
   if(!res.ok&&res.status!==409&&res.status!==400&&res.status!==422)throw new SyncFailure("Sync server returned HTTP "+res.status+". Your pending logs are safe.",res.status);
   const contentType=res.headers.get("content-type")||"";
   if(res.ok&&contentType.includes("text/html"))throw new SyncFailure("Sign in again to sync your progress.",401);
@@ -36,7 +37,7 @@ async function syncRequest(path:string,options:RequestInit={}){
   return res;
  }catch(error){
   if(error instanceof SyncFailure)throw error;
-  throw new SyncFailure(navigator.onLine?"Could not reach the sync server. Try again.":"You are offline. Your pending logs are saved on this device.");
+  throw new SyncFailure(!navigator.onLine?"You are offline. Your pending logs are saved on this device.":controller.signal.aborted?"Sync timed out during "+stage+". Try again.":"Connection failed during "+stage+". Try again.");
  }finally{clearTimeout(timeout)}
 }
 function Chart({kind,logs,today,sessions=[],manualLogs}:{kind:"week"|"month",logs:Record<string,Log>,today:string,sessions?:Session[],manualLogs:Record<string,Log>}){
