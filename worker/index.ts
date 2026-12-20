@@ -1,9 +1,17 @@
 import handler from "vinext/server/fetch-handler";
+import { writeActivity } from "../lib/session-write";
 import { runWithConnectorBinding } from "../lib/connector-context";
 import type { ConnectorBinding } from "../lib/connector-contract.mjs";
 
 const worker = {
   fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
+    // Keep writes out of the framework request-body pipeline. Sites dispatch
+    // supplies trusted identity headers; require both, as the route helper does.
+    if (new URL(request.url).pathname === "/api/sessions" && ["POST","PUT","DELETE"].includes(request.method)) {
+      const userId = request.headers.get("oai-authenticated-user-id");
+      const email = request.headers.get("oai-authenticated-user-email");
+      return writeActivity(request, userId && email ? userId : null, env.DB);
+    }
     let binding = ctx.props?.CONNECTORS;
     // Local preview emulates the same request-scoped capability. This branch and
     // the auxiliary service binding are absent from production builds.
