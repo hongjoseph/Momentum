@@ -120,3 +120,57 @@ html .reward-overlay.momentillion-reward .reward-content{--reward-base:#261a05;-
 .momentillion-reward .reward-pulse{background:#ffc400;animation:momentillion-gold-pulse 1.8s ease-out 1 both}
 @keyframes momentillion-gold-pulse{0%{opacity:0}24%{opacity:.64}100%{opacity:.17}}
 @media(prefers-reduced-motion:reduce){.momentillion-reward .reward-pulse{animation:none;opacity:.13}.momentillion-reward .reward-content{animation:none}}
+
+/* Observatory: tiny points of starlight along the top edge, not decorative star icons. */
+html[data-theme="orbit"] main>header{
+  position:relative;
+  isolation:isolate;
+  --star-silver:#526b9399;
+  --star-gold:#986b31bb;
+  --star-faint:#667d9b55;
+}
+html[data-theme="orbit"][data-mode="dark"] main>header{
+  --star-silver:#f4f6ffcc;
+  --star-gold:#f8d89be6;
+  --star-faint:#a0c4f380;
+}
+html[data-theme="orbit"] main>header::before{
+  content:"";
+  position:absolute;
+  inset:-25px 0 auto;
+  height:25px;
+  pointer-events:none;
+  background:
+    radial-gradient(circle at 3% 55%,var(--star-faint) .65px,transparent 1.35px),
+    radial-gradient(circle at 12% 20%,var(--star-silver) .85px,transparent 1.65px),
+    radial-gradient(circle at 22% 70%,var(--star-gold) .9px,transparent 1.8px),
+    radial-gradient(circle at 30% 30%,var(--star-faint) .65px,transparent 1.35px),
+    radial-gradient(circle at 38% 55%,var(--star-silver) .75px,transparent 1.5px),
+    radial-gradient(circle at 46% 15%,var(--star-faint) .6px,transparent 1.25px),
+    radial-gradient(circle at 54% 66%,var(--star-silver) .85px,transparent 1.65px),
+    radial-gradient(circle at 62% 28%,var(--star-gold) 1px,transparent 2px),
+    radial-gradient(circle at 69% 75%,var(--star-faint) .65px,transparent 1.35px),
+    radial-gradient(circle at 76% 40%,var(--star-silver) .8px,transparent 1.65px),
+    radial-gradient(circle at 83% 14%,var(--star-faint) .65px,transparent 1.35px),
+    radial-gradient(circle at 91% 60%,var(--star-gold) .85px,transparent 1.75px),
+    radial-gradient(circle at 97% 31%,var(--star-silver) .7px,transparent 1.5px);
+}
+@media(max-width:600px){
+  html[data-theme="orbit"] main>header::before{inset:-17px 0 auto;height:15px}
+}
+html[data-theme="orbit"] main>header::after{
+  content:"";
+  position:absolute;
+  left:22%;
+  top:-8px;
+  width:7px;
+  height:7px;
+  transform:translate(-50%,-50%);
+  pointer-events:none;
+  background:
+    linear-gradient(transparent,var(--star-gold),transparent) center/1px 100% no-repeat,
+    linear-gradient(90deg,transparent,var(--star-gold),transparent) center/100% 1px no-repeat;
+}
+@media(max-width:600px){
+  html[data-theme="orbit"] main>header::after{top:-6.5px;width:5px;height:5px}
+}
