@@ -135,6 +135,11 @@ export default function Dashboard(){
     delete next.pending[d];changed=true;publish(next);
    }
    for(const [id,session] of Object.entries(next.pendingSessions||{})){
+    const existing=next.sessions?.[id];
+    // The server may have committed an upload even if its response timed out.
+    if(session&&existing&&existing.category===session.category&&existing.date===session.date&&existing.durationSeconds===session.durationSeconds&&existing.completedAt===session.completedAt&&(existing.source||"timed")===(session.source||"timed")&&(existing.note||"")===(session.note||"").trim()){
+     delete next.pendingSessions![id];changed=true;publish(next);continue;
+    }
     const result=await syncRequest("/api/sessions",{method:session?(session.edited?"PUT":"POST"):"DELETE",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify(session?{...session,account}:{id,account})});
     if(result.status===400||result.status===422||result.status===409){rejected=true;continue}
     if(!result.ok)throw new SyncFailure("Could not save a session (HTTP "+result.status+").",result.status);
