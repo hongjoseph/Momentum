@@ -1,6 +1,6 @@
 "use client";
 import {useState,useEffect,useLayoutEffect,useCallback,useRef,useMemo} from "react";
-import { Activity, Flame, Trophy, CalendarDays, Clock3, ChevronLeft, ChevronRight, Check, Cloud, Plus, Pencil, LayoutDashboard, List, Zap, Target, ChartNoAxesCombined, Download, Timer as TimerIcon, Trash2, Sparkles, Settings, StickyNote, ChartColumn, ChartLine, Compass } from "lucide-react";
+import { Activity, Flame, Trophy, CalendarDays, Clock3, ChevronLeft, ChevronRight, Check, Cloud, Plus, Pencil, LayoutDashboard, List, Zap, Target, ChartNoAxesCombined, Download, Timer as TimerIcon, Trash2, Settings, StickyNote, ChartColumn, ChartLine, Compass } from "lucide-react";
 
 import { type Cat,type Values,type Log,type Snapshot,readSnapshot,storeSnapshot,visibleLogs,visibleSessions,mergePending,zero,equal,noteKeys,keys,offlineLocked,setOfflineLocked } from "./offline";
 
@@ -39,7 +39,6 @@ function Chart({kind,logs,today,sessions=[],manualLogs}:{kind:"week"|"month",log
  const lineColor=category==="all"?"var(--accent)":selected[0].color;
  // Use equal-width day slots and a normalized coordinate system so points align with the dates at every screen width.
  const linePoints=eligible.map((d,i)=>((i+.5)/days.length*1000)+","+(200-200*value(d)/scale)).join(" ");
- const momentillion=sessions.filter(s=>!isManual(s)&&s.date.startsWith(start.slice(0,7))&&getTier(s.category,s.durationSeconds).name==="One in a Momentillion").length;
  const notesFor=(d:string)=>cats.flatMap(c=>{
   const note=manualLogs[d]?.[noteKeys[c.key]];
   const manual=note&&manualLogs[d]?.[c.key]>0?[{id:"manual-"+c.key,category:c.name,source:"Manual entry",duration:fmt(manualLogs[d][c.key]),note,color:c.color}]:[];
@@ -51,7 +50,6 @@ function Chart({kind,logs,today,sessions=[],manualLogs}:{kind:"week"|"month",log
  <div className="section-top"><div><h2>{isWeek?"Weekly performance":"Monthly performance"}</h2></div><ThemeSelect<"all"|Cat> label={kind+" category"} value={category} options={[{value:"all",label:"All activities"},...cats.map(c=>({value:c.key,label:c.name}))]} onChange={setCategory}/></div>
  <div className="chart-view-switch" role="group" aria-label={kind+" chart view"}>{(["bar","line"] as const).map(v=><button key={v} type="button" aria-pressed={chartView===v} onClick={()=>changeChartView(v)}>{v==="bar"?<ChartColumn size={16}/>:<ChartLine size={16}/>} {v==="bar"?"Bar":"Line"}</button>)}</div>
  <div className="chart-summary"><div><span className="label">Total time</span><strong>{fmt(sum)}</strong></div><div><span className="label">Daily average</span><strong>{fmt(avg)}</strong></div><div className="range"><button aria-label={"Previous "+kind} onClick={()=>{setOffset(o=>o-1);setHover(null)}}><ChevronLeft size={17}/></button><span>{range}</span><button aria-label={"Next "+kind} disabled={offset>=0} onClick={()=>{setOffset(o=>o+1);setHover(null)}}><ChevronRight size={17}/></button></div></div>
- {!isWeek&&<div className="momentillion-counter"><Sparkles size={19}/><span>One in a Momentillion</span><strong>{momentillion}</strong></div>}
  <div className="chart-area"><div className="axis">{[4,3,2,1,0].map(i=><span key={i}>{Math.round(i*scale/4)/60}h</span>)}</div><div className="chart-main"><div className="plot">
  {[0,25,50,75,100].map(i=><div className="gridline" key={i} style={{bottom:i+"%"}}/>)}
  {avg>0&&<div className="avg-line" style={{bottom:100*avg/scale+"%"}}/>}
