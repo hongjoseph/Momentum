@@ -33,12 +33,16 @@ async function syncRequest(path:string,options:RequestInit={}){
   const contentType=res.headers.get("content-type")||"";
   if(res.ok&&contentType.includes("text/html"))throw new SyncFailure("Sign in again to sync your progress.",401);
   if(!contentType.includes("application/json"))throw new SyncFailure("The sync server returned an unexpected response. Try again.");
-  await res.clone().arrayBuffer(); // Keep the timeout active until the response body has arrived.
+  // Only downloads need a response body. A write acknowledgment may have a slow or stalled body.
+  if(!options.method||options.method==="GET")await res.clone().arrayBuffer();
   return res;
  }catch(error){
   if(error instanceof SyncFailure)throw error;
   throw new SyncFailure(!navigator.onLine?"You are offline. Your pending logs are saved on this device.":controller.signal.aborted?"Sync timed out during "+stage+". Try again.":"Connection failed during "+stage+". Try again.");
  }finally{clearTimeout(timeout)}
+}
+function sameSavedSession(expected:Session|null,actual:Session|undefined){
+ return !!expected&&!!actual&&actual.id===expected.id&&actual.category===expected.category&&actual.date===expected.date&&actual.durationSeconds===expected.durationSeconds&&actual.completedAt===expected.completedAt&&(actual.source||"timed")===(expected.source||"timed")&&(actual.note||"")===(expected.note||"").trim();
 }
 function Chart({kind,logs,today,sessions=[],manualLogs}:{kind:"week"|"month",logs:Record<string,Log>,today:string,sessions?:Session[],manualLogs:Record<string,Log>}){
  const [offset,setOffset]=useState(0),[category,setCategory]=useState<"all"|Cat>("all"),[hover,setHover]=useState<string|null>(null),[day,setDay]=useState<string|null>(null);
@@ -121,7 +125,7 @@ export default function Dashboard(){
    const prior=snapshot.current||readSnapshot();
    const next:Snapshot={account,email,logs:remote,pending:prior?.account===account?{...prior.pending}:{},sessions:Object.fromEntries((remoteSessions||[]).map(s=>[s.id,s])),pendingSessions:prior?.account===account?{...prior.pendingSessions}:{}};
    const conflictDates:string[]=[];
-   let changed=false, rejected=false;
+   let changed=false, rejected=false, uploadIssue="";
    for(const [d,p] of Object.entries(next.pending)){
     const cloud=remote[d]||zero, merged=mergePending(p,cloud);
     if(!merged){conflictDates.push(d);continue}
@@ -136,18 +140,43 @@ export default function Dashboard(){
    }
    for(const [id,session] of Object.entries(next.pendingSessions||{})){
     const existing=next.sessions?.[id];
-    // The server may have committed an upload even if its response timed out.
-    if(session&&existing&&existing.category===session.category&&existing.date===session.date&&existing.durationSeconds===session.durationSeconds&&existing.completedAt===session.completedAt&&(existing.source||"timed")===(session.source||"timed")&&(existing.note||"")===(session.note||"").trim()){
+    // A previously completed write can be confirmed without writing it again.
+    if(sameSavedSession(session,existing)){
      delete next.pendingSessions![id];changed=true;publish(next);continue;
     }
-    const result=await syncRequest("/api/sessions",{method:session?(session.edited?"PUT":"POST"):"DELETE",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify(session?{...session,account}:{id,account})});
+    let result:Response;
+    try{
+     result=await syncRequest("/api/sessions",{method:session?(session.edited?"PUT":"POST"):"DELETE",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify(session?{...session,account}:{id,account})});
+    }catch(error){
+     if(error instanceof SyncFailure&&error.status===401)throw error;
+     // The request may have reached D1 but its acknowledgment was lost.
+     // Verify against a fresh authorized read, never against the local overlay.
+     try{
+      const check=await syncRequest("/api/logs");
+      if(!check.ok)throw new Error("readback failed");
+      const fresh=await check.json() as {account:string;sessions:Session[]};
+      if(fresh.account!==account||!Array.isArray(fresh.sessions))throw new SyncFailure("Sign in again to sync your progress.",401);
+      const confirmed=Object.fromEntries(fresh.sessions.map(s=>[s.id,s]));
+      next.sessions=confirmed;
+      if(sameSavedSession(session,confirmed[id])||(!session&&!!existing&&!confirmed[id])){
+       delete next.pendingSessions![id];changed=true;publish(next);continue;
+      }
+      publish(next);
+     }catch(checkError){
+      if(checkError instanceof SyncFailure&&checkError.status===401)throw checkError;
+      throw error;
+     }
+     uploadIssue=error instanceof SyncFailure?error.message:"Could not confirm the activity upload.";
+     continue;
+    }
     if(result.status===400||result.status===422||result.status===409){rejected=true;continue}
     if(!result.ok)throw new SyncFailure("Could not save a session (HTTP "+result.status+").",result.status);
     if(session)next.sessions![id]=session;else delete next.sessions![id];
     delete next.pendingSessions![id];changed=true;publish(next);
    }
-   publish(next);setOffline(false);setSyncIssue(rejected?"One or more logs could not be accepted by the server. They remain saved on this device.":"");setConflicts(conflictDates);setSynced(!Object.keys(next.pending).length&&!Object.keys(next.pendingSessions||{}).length);
-   if(rejected)setNotice("One or more logs could not be synced. They are still on this device.");
+   publish(next);setOffline(false);setSyncIssue(uploadIssue|| (rejected?"One or more logs could not be accepted by the server. They remain saved on this device.":""));setConflicts(conflictDates);setSynced(!Object.keys(next.pending).length&&!Object.keys(next.pendingSessions||{}).length);
+   if(uploadIssue)setNotice(uploadIssue);
+   else if(rejected)setNotice("One or more logs could not be synced. They are still on this device.");
    else if(conflictDates.length)setNotice("Some dates changed on another device. Choose which version to keep below.");
    else if(changed)setNotice("Saved to your account.");
   }catch(error){
