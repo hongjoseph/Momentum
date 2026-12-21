@@ -7,7 +7,7 @@ const worker = {
   fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
     // Keep writes out of the framework request-body pipeline. Sites dispatch
     // supplies trusted identity headers; require both, as the route helper does.
-    if (new URL(request.url).pathname === "/api/sessions" && ["POST","PUT","DELETE"].includes(request.method)) {
+    if (["/api/sessions","/api/activity-sync"].includes(new URL(request.url).pathname) && ["POST","PUT","DELETE"].includes(request.method)) {
       const userId = request.headers.get("oai-authenticated-user-id");
       const email = request.headers.get("oai-authenticated-user-email");
       return writeActivity(request, userId && email ? userId : null, env.DB);
