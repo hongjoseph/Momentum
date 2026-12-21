@@ -4,10 +4,24 @@ const idValid=(id:unknown):id is string=>typeof id==="string"&&/^[a-f0-9-]{36}$/
 export async function writeActivity(request:Request,userId:string|null,db:D1Database|undefined){
  if(!userId)return respond({error:"Sign in required."},401);
  if(!db)return respond({error:"Sync database unavailable."},503);
- const method=request.method;
+ let method=request.method;
  if(!["POST","PUT","DELETE"].includes(method))return respond({error:"Method not allowed."},405);
+ const formEncoded=(request.headers.get("content-type")||"").includes("application/x-www-form-urlencoded");
+ console.info("Momentum activity sync: request reached worker",formEncoded?"form":"json");
  let data:Record<string,unknown>;
- try{data=await request.json() as typeof data}catch{return respond({error:"Invalid data."},400)}
+ try{
+  if(formEncoded){
+   if(method!=="POST")return respond({error:"Method not allowed."},405);
+   // Simple form POSTs do not trigger CORS preflight; disallow cross-origin submissions.
+   if(request.headers.get("origin")!==new URL(request.url).origin)return respond({error:"Origin mismatch."},403);
+   const form=new URLSearchParams(await request.text());
+   const operation=form.get("operation");
+   if(operation!=="POST"&&operation!=="PUT"&&operation!=="DELETE")return respond({error:"Invalid operation."},400);
+   method=operation;
+   data=JSON.parse(form.get("payload")||"null") as typeof data;
+  }else data=await request.json() as typeof data;
+ }catch{return respond({error:"Invalid data."},400)}
+ console.info("Momentum activity sync: body received",method);
  if(!data||typeof data!=="object"||data.account!==userId)return respond({error:"Account mismatch."},403);
  if(!idValid(data.id))return respond({error:"Invalid session ID."},400);
  try{
@@ -23,6 +37,7 @@ export async function writeActivity(request:Request,userId:string|null,db:D1Data
    const suffix=method==="PUT"?"DO UPDATE SET duration_seconds=excluded.duration_seconds,note=excluded.note WHERE timed_sessions.deleted=0 AND timed_sessions.source=excluded.source AND timed_sessions.category=excluded.category AND timed_sessions.date=excluded.date":"DO NOTHING";
    await db.prepare(prefix+suffix).bind(userId,id,category,date,durationSeconds,completedAt,typeof note==="string"?note.trim():"",source).run();
   }
+  console.info("Momentum activity sync: database committed",method);
   return respond({ok:true});
  }catch(error){
   // Log only operational failure type, never the account, note, or payload.
