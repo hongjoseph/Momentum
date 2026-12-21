@@ -23,9 +23,9 @@ const monthShift=(s:string,n:number)=>{let d=fromKey(monthStart(s));d.setMonth(d
 function getDays(start:string,count:number){return Array.from({length:count},(_,i)=>shift(start,i))}
 // Bound each network request so the sync lock cannot get stuck indefinitely.
 class SyncFailure extends Error {constructor(message:string,public status?:number){super(message)}}
-async function syncRequest(path:string,options:RequestInit={}){
- const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),30000);
- const stage=path==="/api/sessions"?"activity upload":options.method==="PUT"?"daily log upload":"account data download";
+async function syncRequest(path:string,options:RequestInit={},timeoutMs=30000){
+ const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),timeoutMs);
+ const stage=(path==="/api/sessions"||path==="/api/activity-sync")?"activity upload":options.method==="PUT"?"daily log upload":"account data download";
  try{
   const res=await fetch(path,{...options,cache:"no-store",credentials:"same-origin",redirect:"manual",signal:controller.signal});
   if(res.status===401||res.status===403||res.type==="opaqueredirect"||(res.status>=300&&res.status<400)||res.redirected)throw new SyncFailure("Sign in again to sync your progress.",401);
@@ -40,6 +40,16 @@ async function syncRequest(path:string,options:RequestInit={}){
   if(error instanceof SyncFailure)throw error;
   throw new SyncFailure(!navigator.onLine?"You are offline. Your pending logs are saved on this device.":controller.signal.aborted?"Sync timed out during "+stage+". Try again.":"Connection failed during "+stage+". Try again.");
  }finally{clearTimeout(timeout)}
+}
+async function uploadActivity(method:"POST"|"PUT"|"DELETE",payload:object){
+ // Standard URL-encoded form body, no private activity data in URLs or headers.
+ // Fall back to the older JSON path only if transport fails; IDs make retries safe.
+ try{
+  return await syncRequest("/api/activity-sync",{method:"POST",body:new URLSearchParams({operation:method,payload:JSON.stringify(payload)})},12000);
+ }catch(error){
+  if(error instanceof SyncFailure&&error.status===401)throw error;
+  return await syncRequest("/api/sessions",{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)},12000);
+ }
 }
 function sameSavedSession(expected:Session|null,actual:Session|undefined){
  return !!expected&&!!actual&&actual.id===expected.id&&actual.category===expected.category&&actual.date===expected.date&&actual.durationSeconds===expected.durationSeconds&&actual.completedAt===expected.completedAt&&(actual.source||"timed")===(expected.source||"timed")&&(actual.note||"")===(expected.note||"").trim();
@@ -146,7 +156,7 @@ export default function Dashboard(){
     }
     let result:Response;
     try{
-     result=await syncRequest("/api/sessions",{method:session?(session.edited?"PUT":"POST"):"DELETE",headers:{"Content-Type":"application/json"},credentials:"same-origin",body:JSON.stringify(session?{...session,account}:{id,account})});
+     result=await uploadActivity(session?(session.edited?"PUT":"POST"):"DELETE",session?{...session,account}:{id,account});
     }catch(error){
      if(error instanceof SyncFailure&&error.status===401)throw error;
      // The request may have reached D1 but its acknowledgment was lost.
@@ -175,8 +185,7 @@ export default function Dashboard(){
     delete next.pendingSessions![id];changed=true;publish(next);
    }
    publish(next);setOffline(false);setSyncIssue(uploadIssue|| (rejected?"One or more logs could not be accepted by the server. They remain saved on this device.":""));setConflicts(conflictDates);setSynced(!Object.keys(next.pending).length&&!Object.keys(next.pendingSessions||{}).length);
-   if(uploadIssue)setNotice(uploadIssue);
-   else if(rejected)setNotice("One or more logs could not be synced. They are still on this device.");
+   if(uploadIssue||rejected)setNotice("");
    else if(conflictDates.length)setNotice("Some dates changed on another device. Choose which version to keep below.");
    else if(changed)setNotice("Saved to your account.");
   }catch(error){
@@ -185,7 +194,7 @@ export default function Dashboard(){
    }
    const local=offlineLocked()?null:snapshot.current||readSnapshot();
    if(local){publish(local);}
-   setOffline(!navigator.onLine);setSynced(false);const message=error instanceof SyncFailure?error.message:"Unable to read synced data. Please try again.";setSyncIssue(message);setNotice(message);
+   setOffline(!navigator.onLine);setSynced(false);const message=error instanceof SyncFailure?error.message:"Unable to read synced data. Please try again.";setSyncIssue(message);setNotice("");
   }finally{busy.current=false;setSyncing(false);setLoading(false)}
  },[publish]);
  useEffect(()=>{
@@ -312,7 +321,7 @@ export default function Dashboard(){
  {view==="workspace"&&<Workspace account={account} onFinish={finishSession} syncing={syncing}/>}
  {view==="history"&&<div className="history-layout"><section className="card log-card" id="log-form"><div className="section-top"><div><h2>Log time manually</h2></div><div className="log-icon"><Pencil size={21}/></div></div><form onSubmit={save}><div className="date-control"><label htmlFor="date">Date</label><div className="date-actions"><button type="button" aria-label="Previous day" onClick={()=>choose(shift(date,-1))}><ChevronLeft size={17}/></button><ThemeCalendar value={date} max={today} onChange={choose}/><button type="button" aria-label="Next day" disabled={date>=today} onClick={()=>choose(shift(date,1))}><ChevronRight size={17}/></button></div></div>
  {cats.map(c=><div className="manual-activity" key={c.key}><div className="input-row"><div className="cat-icon" style={{color:c.color,background:"color-mix(in srgb,"+c.color+" 14%,var(--panel))"}}><c.icon size={20}/></div><label>{c.name}</label><div className="time-input"><input aria-label={c.name+" hours"} type="number" disabled={saving} min="0" max="24" step="1" value={inputs[c.key][0]} onFocus={e=>e.target.select()} onChange={e=>{setDirty(true);setInputs(p=>({...p,[c.key]:[e.target.value,p[c.key][1]]}))}}/><span>h</span></div><div className="time-input"><input aria-label={c.name+" minutes"} type="number" disabled={saving} min="0" max="59" step="1" value={inputs[c.key][1]} onFocus={e=>e.target.select()} onChange={e=>{setDirty(true);setInputs(p=>({...p,[c.key]:[p[c.key][0],e.target.value]}))}}/><span>m</span></div></div><details className="manual-notes"><summary><StickyNote size={15}/>{notes[c.key].trim()?"Edit notes":"Add notes (optional)"}</summary><textarea className="note-input" disabled={saving} aria-label={c.name+" notes"} value={notes[c.key]} maxLength={2000} rows={3} placeholder="What did you work on?" onChange={e=>{setDirty(true);setNotes(p=>({...p,[c.key]:e.target.value}))}}/></details></div>)}
- <div className="log-total"><span>Manual total</span><strong>{fmt(draftTotal)}</strong></div><button className="primary save" disabled={saving||loading||syncing} type="submit">{saving?"Saving…":"Save daily log"}<Check size={18}/></button>{notice&&<p role="status" className={"notice "+(notice.startsWith("Saved")?"success":"")}>{notice}</p>}</form></section><section className="card history"><div className="section-top"><div><h2>Saved activity</h2></div></div><div className="history-week-picker"><button type="button" aria-label="Previous activity week" onClick={()=>setHistoryOffset(o=>o-1)}><ChevronLeft size={18}/></button><span>{historyOffset===0?"This week · ":""}{short(historyStart)} – {short(historyEnd)}</span><button type="button" aria-label="Next activity week" disabled={historyOffset>=0} onClick={()=>setHistoryOffset(o=>o+1)}><ChevronRight size={18}/></button></div>{notice&&<p role="status" className="notice">{notice}</p>}{recent.length===0?<div className="empty"><CalendarDays size={40}/><h3>{loading?"Loading your activity…":"No entries this week"}</h3><p>Start a session or log time manually.</p><button className="primary" onClick={()=>setView("workspace")}>Open workspace</button></div>:recent.map(d=><div className="history-day" key={d}><div className="history-day-heading"><strong>{full(d)}, {d.slice(0,4)}</strong><strong>{fmt(total(logs[d]))}</strong></div>
+ <div className="log-total"><span>Manual total</span><strong>{fmt(draftTotal)}</strong></div><button className="primary save" disabled={saving||loading||syncing} type="submit">{saving?"Saving…":"Save daily log"}<Check size={18}/></button>{notice&&!syncIssue&&<p role="status" className={"notice "+(notice.startsWith("Saved")?"success":"")}>{notice}</p>}</form></section><section className="card history"><div className="section-top"><div><h2>Saved activity</h2></div></div><div className="history-week-picker"><button type="button" aria-label="Previous activity week" onClick={()=>setHistoryOffset(o=>o-1)}><ChevronLeft size={18}/></button><span>{historyOffset===0?"This week · ":""}{short(historyStart)} – {short(historyEnd)}</span><button type="button" aria-label="Next activity week" disabled={historyOffset>=0} onClick={()=>setHistoryOffset(o=>o+1)}><ChevronRight size={18}/></button></div>{recent.length===0?<div className="empty"><CalendarDays size={40}/><h3>{loading?"Loading your activity…":"No entries this week"}</h3><p>Start a session or log time manually.</p><button className="primary" onClick={()=>setView("workspace")}>Open workspace</button></div>:recent.map(d=><div className="history-day" key={d}><div className="history-day-heading"><strong>{full(d)}, {d.slice(0,4)}</strong><strong>{fmt(total(logs[d]))}</strong></div>
  {cats.filter(c=>(manualLogs[d]?.[c.key]||0)>0).map(c=><div className="history-entry" key={c.key}><div className="cat-icon" style={{color:c.color,background:"color-mix(in srgb,"+c.color+" 14%,var(--panel))"}}><c.icon size={19}/></div><div className="history-entry-content"><strong>{c.name}</strong><small>Manual entry</small>{manualLogs[d][noteKeys[c.key]]&&<p className="saved-note">{manualLogs[d][noteKeys[c.key]]}</p>}</div><strong>{fmt(manualLogs[d][c.key])}</strong><button className="edit" disabled={saving||syncing} onClick={()=>setEditing({id:"legacy-"+d+"-"+c.key,category:c.key,date:d,durationSeconds:manualLogs[d][c.key]*60,completedAt:0,note:manualLogs[d][noteKeys[c.key]],source:"manual",legacy:true})}><Pencil size={16}/><span>Edit</span></button><button className="delete-entry" disabled={syncing} onClick={()=>deleteManual(d,c.key)} aria-label={"Delete "+c.name+" manual entry for "+d}><Trash2 size={17}/></button></div>)}
  {sessions.filter(s=>s.date===d).sort((a,b)=>b.completedAt-a.completedAt).map(s=>{const c=cats.find(c=>c.key===s.category)!;const award=getTier(s.category,s.durationSeconds,s.completedAt);return <div className="history-entry" key={s.id}><div className="cat-icon" style={{color:c.color,background:"color-mix(in srgb,"+c.color+" 14%,var(--panel))"}}><c.icon size={19}/></div><div className="history-entry-content"><strong>{c.name}</strong><small>{isManual(s)?"Manual entry":<><i style={{background:award.color}}/> {award.name}</>}</small>{s.note&&<p className="saved-note">{s.note}</p>}</div><strong className="session-time">{isManual(s)?fmt(s.durationSeconds/60):clock(s.durationSeconds*1000)}</strong><button className="edit" disabled={saving||syncing} onClick={()=>setEditing(s)}><Pencil size={16}/><span>Edit</span></button><button className="delete-entry" disabled={syncing} onClick={()=>deleteSession(s)} aria-label={"Delete "+c.name+" activity"}><Trash2 size={17}/></button></div>})}
  </div>)}</section></div>}
