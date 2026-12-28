@@ -6,6 +6,7 @@ export const months=["January","February","March","April","May","June","July","A
 export const keyOf=(d:Date)=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,"0"),String(d.getDate()).padStart(2,"0")].join("-");
 export const dayTotal=(l?:Log)=>categories.reduce((n,k)=>n+(l?.[k]||0),0);
 export const monthKey=(year:number,index:number)=>year+"-"+String(index+1).padStart(2,"0");
+export const wrappedUnlockDate=(year:number,index:number)=>new Date(year,index+1,0,12);
 export function daysOfMonth(year:number,index:number){return Array.from({length:new Date(year,index+1,0).getDate()},(_,i)=>keyOf(new Date(year,index,i+1,12)))}
 export const formatMinutes=(n:number)=>{const m=Math.round(n);return n>0&&n<1?Math.round(n*60)+"s":m<60?m+"m":Math.floor(m/60)+"h"+(m%60?" "+m%60+"m":"")};
 export function yearlyTimedSessions(sessions:Session[],year:number,today:string){return sessions.filter(s=>!isManual(s)&&s.date.startsWith(year+"-")&&s.date<=today)}
@@ -100,7 +101,7 @@ export function makeWrapped(year:number,today:string,logs:Record<string,Log>,ses
  const used=new Set<string>();
  return months.map((_,index)=>{
   const stats=monthlyStats(year,index,logs,sessions,today,first), key=monthKey(year,index);
-  const status=key>=today.slice(0,7)?"locked":!first||key<first.slice(0,7)?"inactive":"unlocked";
+  const status=today<keyOf(wrappedUnlockDate(year,index))?"locked":!first||key<first.slice(0,7)?"inactive":"unlocked";
   if(status!=="unlocked")return {index,status,stats};
   const sorted=[...categories].sort((a,b)=>stats.values[b]-stats.values[a]);
   const dominant=sorted[0], share=stats.total?stats.values[dominant]/stats.total:0;
