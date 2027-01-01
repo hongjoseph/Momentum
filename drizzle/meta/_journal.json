@@ -29,6 +29,13 @@
       "when": 1797521686682,
       "tag": "0003_kind_thunderball",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798833100201,
+      "tag": "0004_closed_loki",
+      "breakpoints": true
     }
   ]
 }
