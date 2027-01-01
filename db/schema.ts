@@ -22,3 +22,13 @@ export const timedSessions = sqliteTable("timed_sessions", {
   source:text("source",{enum:["timed","manual"]}).notNull().default("timed"),
   deleted:integer("deleted",{mode:"boolean"}).notNull().default(false),
 },t=>[primaryKey({columns:[t.userId,t.id]})]);
+
+export const achievements = sqliteTable("achievements", {
+  userId: text("user_id").notNull(),
+  id: text("id").notNull(),
+  board: text("board", {enum:["personal","school","gym"]}).notNull(),
+  title: text("title").notNull(),
+  date: text("date").notNull(),
+  note: text("note").notNull().default(""),
+  deleted: integer("deleted", {mode:"boolean"}).notNull().default(false),
+}, t=>[primaryKey({columns:[t.userId,t.id]})]);
