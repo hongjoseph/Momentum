@@ -1,10 +1,16 @@
 import handler from "vinext/server/fetch-handler";
+import { achievementRequest } from "../lib/achievement-write";
 import { writeActivity } from "../lib/session-write";
 import { runWithConnectorBinding } from "../lib/connector-context";
 import type { ConnectorBinding } from "../lib/connector-contract.mjs";
 
 const worker = {
   fetch(request: Request, env: Cloudflare.Env, ctx: ExecutionContext<{ CONNECTORS?: ConnectorBinding }>) {
+    if (new URL(request.url).pathname === "/api/achievements") {
+      const userId=request.headers.get("oai-authenticated-user-id");
+      const email=request.headers.get("oai-authenticated-user-email");
+      return achievementRequest(request,userId&&email?userId:null,env.DB);
+    }
     // Keep writes out of the framework request-body pipeline. Sites dispatch
     // supplies trusted identity headers; require both, as the route helper does.
     if (["/api/sessions","/api/activity-sync"].includes(new URL(request.url).pathname) && ["POST","PUT","DELETE"].includes(request.method)) {
