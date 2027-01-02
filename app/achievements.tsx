@@ -1,6 +1,6 @@
 "use client";
 import {useCallback,useEffect,useRef,useState} from "react";
-import {Award,GraduationCap,Dumbbell,UserRound,Plus,Pencil,Trash2,CalendarDays,Cloud,Search} from "lucide-react";
+import {Award,GraduationCap,Dumbbell,UserRound,Plus,Pencil,Trash2,CalendarDays,Cloud,Search,ChevronLeft,ChevronRight} from "lucide-react";
 import {Modal,ThemeCalendar} from "./themed-controls";
 import type {Achievement,Board} from "../lib/achievement-write";
 
@@ -27,8 +27,8 @@ async function request(options:RequestInit={}){
   return options.method==="POST"?null:await r.json();
  }finally{clearTimeout(timeout)}
 }
-function AchievementEditor({entry,board,today,onClose,onSave}:{entry:Achievement|null;board:Board;today:string;onClose:()=>void;onSave:(a:Achievement)=>boolean}){
- const [title,setTitle]=useState(entry?.title||""),[date,setDate]=useState(entry?.date||today),[note,setNote]=useState(entry?.note||""),[chosen,setChosen]=useState<Board>(entry?.board||board),[error,setError]=useState("");
+function AchievementEditor({entry,board,today,defaultDate,onClose,onSave}:{entry:Achievement|null;board:Board;today:string;defaultDate:string;onClose:()=>void;onSave:(a:Achievement)=>boolean}){
+ const [title,setTitle]=useState(entry?.title||""),[date,setDate]=useState(entry?.date||defaultDate),[note,setNote]=useState(entry?.note||""),[chosen,setChosen]=useState<Board>(entry?.board||board),[error,setError]=useState("");
  return <Modal title={entry?"Edit achievement":"Add achievement"} onClose={onClose}><form className="achievement-form" onSubmit={e=>{e.preventDefault();if(!title.trim()){setError("Enter an achievement title.");return}if(onSave({id:entry?.id||crypto.randomUUID(),board:chosen,date,title:title.trim(),note:note.trim()}))onClose();else setError("Could not save on this device. Please try again.")}}>
  <label className="note-label">Achievement<input className="achievement-input" autoFocus required maxLength={140} value={title} placeholder="What did you accomplish?" onChange={e=>setTitle(e.target.value)}/></label>
  <div className="achievement-field"><span>Board</span><div className="achievement-board-picker" role="group" aria-label="Achievement board">{boardInfo.map(b=><button key={b.key} type="button" aria-pressed={chosen===b.key} onClick={()=>setChosen(b.key)}><b.icon size={16}/>{b.name}</button>)}</div></div>
@@ -38,6 +38,8 @@ function AchievementEditor({entry,board,today,onClose,onSave}:{entry:Achievement
  <div className="dialog-actions"><button type="button" className="secondary" onClick={onClose}>Cancel</button><button type="submit" className="primary">{entry?"Save changes":"Add achievement"}</button></div></form></Modal>
 }
 export function Achievements({account,today,active}:{account:string;today:string;active:boolean}){
+ const currentYear=Number(today.slice(0,4));
+ const [year,setYear]=useState(currentYear);
  const [board,setBoard]=useState<Board>("personal"),[query,setQuery]=useState(""),[editor,setEditor]=useState<Achievement|"new"|null>(null),[deleting,setDeleting]=useState<Achievement|null>(null);
  const [state,setState]=useState<Snapshot>(empty),[ready,setReady]=useState(false),[status,setStatus]=useState(""),[syncing,setSyncing]=useState(false),[verified,setVerified]=useState(false),[authRequired,setAuthRequired]=useState(false);
  const current=useRef<Snapshot>(empty()),busy=useRef(false),mounted=useRef(false);
@@ -76,6 +78,7 @@ export function Achievements({account,today,active}:{account:string;today:string
   return()=>{mounted.current=false;window.removeEventListener("focus",refresh);window.removeEventListener("online",refresh);document.removeEventListener("visibilitychange",refresh);window.clearInterval(timer)};
  },[account,publish,sync]);
  useEffect(()=>{if(active)void sync();else{setEditor(null);setDeleting(null)}},[active,sync]);
+ useEffect(()=>{setYear(currentYear);setQuery("")},[currentYear]);
  const change=(id:string,value:Achievement|null)=>{
   const next={...current.current,pending:{...current.current.pending,[id]:{value,token:crypto.randomUUID()}}};
   if(!persist(account,next))return false;publish(next);void sync();return true;
@@ -83,16 +86,21 @@ export function Achievements({account,today,active}:{account:string;today:string
  if(!active)return null;
  if(authRequired)return <section className="card achievement-collection"><h2>Sign in to access your achievements</h2><p>Your saved achievements remain private.</p><a className="primary sign-in-link" href="/signin-with-chatgpt?return_to=%2F" target="_top">Sign in with ChatGPT</a></section>;
  const all=visible(state),pending=Object.keys(state.pending).length;
- const entries=all.filter(a=>a.board===board&&(a.title+" "+a.note).toLowerCase().includes(query.trim().toLowerCase())).sort((a,b)=>b.date.localeCompare(a.date)||a.title.localeCompare(b.title));
+ // Filter only the display; never remove previous years from the synced snapshot.
+ const earliestYear=all.reduce((earliest,a)=>Math.min(earliest,Number(a.date.slice(0,4))),currentYear);
+ const annual=all.filter(a=>a.date.slice(0,4)===String(year));
+ const switchYear=(next:number)=>{if(next>=Math.min(earliestYear,year)&&next<=currentYear){setYear(next);setQuery("")}};
+ const entries=annual.filter(a=>a.board===board&&(a.title+" "+a.note).toLowerCase().includes(query.trim().toLowerCase())).sort((a,b)=>b.date.localeCompare(a.date)||a.title.localeCompare(b.title));
  const selected=boardInfo.find(b=>b.key===board)!;
  return <section className="achievement-page">
- <div className="achievement-boards" role="group" aria-label="Achievement boards">{boardInfo.map(b=><button type="button" key={b.key} aria-pressed={board===b.key} className={"card achievement-board"+(board===b.key?" selected":"")} style={{"--board-color":b.color} as React.CSSProperties} onClick={()=>{setBoard(b.key);setQuery("")}}><div className="achievement-board-icon"><b.icon size={24}/></div><div><strong>{b.name} board</strong><span>{all.filter(a=>a.board===b.key).length} achievements</span></div></button>)}</div>
+ <div className="history-week-picker year-picker" role="group" aria-label="Achievement year"><button type="button" aria-label="Previous year" disabled={year<=earliestYear} onClick={()=>switchYear(year-1)}><ChevronLeft size={18}/></button><strong aria-live="polite">{year}</strong><button type="button" aria-label="Next year" disabled={year>=currentYear} onClick={()=>switchYear(year+1)}><ChevronRight size={18}/></button></div>
+ <div className="achievement-boards" role="group" aria-label="Achievement boards">{boardInfo.map(b=><button type="button" key={b.key} aria-pressed={board===b.key} className={"card achievement-board"+(board===b.key?" selected":"")} style={{"--board-color":b.color} as React.CSSProperties} onClick={()=>{setBoard(b.key);setQuery("")}}><div className="achievement-board-icon"><b.icon size={24}/></div><div><strong>{b.name} board</strong><span>{annual.filter(a=>a.board===b.key).length} achievements</span></div></button>)}</div>
  <div className="card achievement-collection"><div className="section-top achievement-heading"><div><h2>{selected.name} achievements</h2></div><button type="button" className="primary" disabled={!ready} onClick={()=>setEditor("new")}><Plus size={18}/> Add achievement</button></div>
  <div className="achievement-tools"><label className="achievement-search"><Search size={17}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search achievements" aria-label="Search achievements"/></label><div className="achievement-sync" role="status"><Cloud size={15}/><span>{syncing?"Syncing…":pending?pending+" pending":verified&&!status?"Account synced":"Not synced"}</span>{(status||pending>0)&&<button type="button" className="secondary" disabled={syncing} onClick={()=>void sync()}>Sync now</button>}</div></div>
  {status&&<p className="notice" role="status">{status}</p>}
  {!ready?<div className="empty"><p>Loading achievements…</p></div>:entries.length===0?<div className="empty achievement-empty"><Award size={44}/><h3>{query.trim()?"No matching achievements":"Nothing on this board yet"}</h3>{!query.trim()&&<button className="secondary" onClick={()=>setEditor("new")}>Add your first achievement</button>}</div>:<div className="achievement-grid">{entries.map(a=><article className="achievement-item" key={a.id} style={{"--board-color":selected.color} as React.CSSProperties}><div className="achievement-item-top"><div className="achievement-medal"><Award size={24}/></div><div className="achievement-item-actions"><button className="edit" aria-label={"Edit "+a.title} onClick={()=>setEditor(a)}><Pencil size={16}/></button><button className="delete-entry" aria-label={"Delete "+a.title} onClick={()=>setDeleting(a)}><Trash2 size={17}/></button></div></div><h3>{a.title}</h3><div className="achievement-date"><CalendarDays size={14}/>{dateLabel(a.date)}{state.pending[a.id]&&<span> · Pending</span>}</div>{a.note&&<p>{a.note}</p>}</article>)}</div>}
  </div>
- {editor&&<AchievementEditor entry={editor==="new"?null:editor} board={board} today={today} onClose={()=>setEditor(null)} onSave={a=>{if(!change(a.id,a))return false;setBoard(a.board);setQuery("");return true}}/>}
+ {editor&&<AchievementEditor entry={editor==="new"?null:editor} board={board} today={today} defaultDate={year===currentYear?today:year+"-12-31"} onClose={()=>setEditor(null)} onSave={a=>{if(!change(a.id,a))return false;setBoard(a.board);setYear(Number(a.date.slice(0,4)));setQuery("");return true}}/>}
  {deleting&&<Modal title="Delete achievement?" onClose={()=>setDeleting(null)} small><p className="dialog-copy">Remove “{deleting.title}” from your board?</p><div className="dialog-actions"><button type="button" className="secondary" onClick={()=>setDeleting(null)}>Cancel</button><button type="button" className="danger" onClick={()=>{if(change(deleting.id,null))setDeleting(null);else setStatus("Device storage unavailable. Please try again.")}}>Delete</button></div></Modal>}
  </section>
 }
